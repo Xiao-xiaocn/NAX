@@ -1,10 +1,20 @@
 <script setup>
-import { inject } from 'vue'
-import { LogIn, LogOut, User } from '@lucide/vue'
-import ThemeSwitcher from './ThemeSwitcher.vue'
+import { inject, computed } from 'vue'
+import { useRouter } from 'vue-router'
+import { Menu, Settings, Shield } from '@lucide/vue'
+import { useSidebar } from '../composables/useSidebar'
+import SearchBox from './SearchBox.vue'
 
+const router = useRouter()
 const { currentTheme } = inject('theme')
-const { isLoggedIn, openLogin, logout, currentUser } = inject('auth')
+const auth = inject('auth', null)
+const { toggleLeft, toggleRight } = useSidebar()
+
+const showAdminLink = computed(() => auth?.isAdmin?.value || false)
+
+function goAdmin() {
+  router.push('/admin')
+}
 
 const themeLabels = {
   apple: 'Design Spectrum · Apple 极简',
@@ -16,69 +26,64 @@ const themeLabels = {
 
 <template>
   <div
-    class="flex flex-wrap items-center justify-between gap-4 p-3 sm:p-4 rounded-[var(--radius-lg)] backdrop-blur-xl border transition-all duration-500"
+    class="flex flex-wrap items-center gap-3 p-2.5 sm:p-3 rounded-[var(--radius-lg)] backdrop-blur-xl border transition-all duration-500"
     :style="{
       backgroundColor: 'var(--navbar-bg)',
       borderColor: 'var(--navbar-border)',
     }"
   >
-    <!-- Left: Brand -->
-    <div class="flex items-center gap-3">
-      <span class="relative flex h-2.5 w-2.5">
+    <!-- Left: Menu toggle -->
+    <button
+      @click="toggleLeft"
+      aria-label="打开分类导航"
+      class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70 select-none shrink-0"
+      :style="{ color: 'var(--text-muted)' }"
+    >
+      <Menu :size="18" :stroke-width="2" />
+    </button>
+
+    <!-- Brand (hidden on small mobile when searching) -->
+    <div class="flex items-center gap-2 shrink-0">
+      <span class="relative flex h-2 w-2 sm:h-2.5 sm:w-2.5">
         <span
           class="animate-ping-slow absolute inline-flex h-full w-full rounded-full opacity-75"
           :style="{ backgroundColor: 'var(--dot-color)' }"
         ></span>
         <span
-          class="relative inline-flex rounded-full h-2.5 w-2.5"
+          class="relative inline-flex rounded-full h-2 w-2 sm:h-2.5 sm:w-2.5"
           :style="{ backgroundColor: 'var(--dot-color)' }"
         ></span>
       </span>
       <span
-        class="text-xs font-bold tracking-widest uppercase whitespace-nowrap"
+        class="hidden lg:inline text-xs font-bold tracking-widest uppercase whitespace-nowrap"
         :style="{ color: 'var(--text-secondary)' }"
       >
         {{ themeLabels[currentTheme.value] || 'Design Spectrum' }}
       </span>
     </div>
 
-    <!-- Center + Right: Auth button + Theme Switcher -->
-    <div class="flex items-center gap-3">
-      <!-- Login / User button -->
-      <button
-        v-if="!isLoggedIn"
-        @click="openLogin"
-        class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] border cursor-pointer transition-all duration-300 select-none"
-        :style="{
-          backgroundColor: 'var(--btn-primary-bg)',
-          color: 'var(--btn-primary-text)',
-          borderColor: 'transparent',
-        }"
-        @mouseenter="(e) => { e.target.style.backgroundColor = 'var(--btn-primary-hover)'; }"
-        @mouseleave="(e) => { e.target.style.backgroundColor = 'var(--btn-primary-bg)'; }"
-      >
-        <LogIn :size="14" :stroke-width="2" />
-        <span>登录</span>
-      </button>
+    <!-- Search (flexible center) -->
+    <SearchBox />
 
-      <button
-        v-else
-        @click="logout"
-        class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] border cursor-pointer transition-all duration-300 select-none"
-        :style="{
-          backgroundColor: 'var(--bg-badge)',
-          color: 'var(--text-secondary)',
-          borderColor: 'var(--border-card)',
-        }"
-        @mouseenter="(e) => { e.target.style.backgroundColor = 'var(--bg-card-hover)'; e.target.style.color = 'var(--text-primary)'; }"
-        @mouseleave="(e) => { e.target.style.backgroundColor = 'var(--bg-badge)'; e.target.style.color = 'var(--text-secondary)'; }"
-      >
-        <User :size="14" :stroke-width="2" />
-        <span class="hidden sm:inline">{{ currentUser }}</span>
-        <LogOut :size="14" :stroke-width="2" />
-      </button>
+    <!-- Admin link -->
+    <button
+      v-if="showAdminLink"
+      @click="goAdmin"
+      aria-label="管理面板"
+      class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70 select-none shrink-0"
+      :style="{ color: 'var(--accent)' }"
+    >
+      <Shield :size="18" :stroke-width="2" />
+    </button>
 
-      <ThemeSwitcher />
-    </div>
+    <!-- Right: Settings toggle -->
+    <button
+      @click="toggleRight"
+      aria-label="打开设置面板"
+      class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70 select-none shrink-0"
+      :style="{ color: 'var(--text-muted)' }"
+    >
+      <Settings :size="18" :stroke-width="2" />
+    </button>
   </div>
 </template>

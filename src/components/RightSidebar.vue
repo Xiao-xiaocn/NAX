@@ -1,0 +1,350 @@
+<script setup>
+import { inject, onMounted, onUnmounted } from 'vue'
+import {
+  X, Settings, User, Palette, LogIn, LogOut, UserPlus,
+  Monitor, Moon, Sparkles, Zap, Search, Check,
+} from '@lucide/vue'
+import { useSidebar } from '../composables/useSidebar'
+
+const { showRightSidebar, closeRight } = useSidebar()
+const { isLoggedIn, openLogin, logout, currentUser } = inject('auth')
+const { currentTheme, setTheme, themes } = inject('theme')
+const { searchEngine, searchEngines, setSearchEngine } = inject('search')
+
+const themeIconMap = { Monitor, Moon, Sparkles, Zap }
+
+// Escape key to close
+function onKeydown(e) {
+  if (e.key === 'Escape' && showRightSidebar.value) {
+    closeRight()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown)
+})
+
+function handleLoginClick(tab = 'login') {
+  closeRight()
+  setTimeout(() => openLogin(tab), 150)
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <!-- Backdrop -->
+    <Transition name="sb-backdrop">
+      <div
+        v-if="showRightSidebar"
+        class="fixed inset-0 z-30"
+        style="background-color: rgba(0,0,0,0.45); backdrop-filter: blur(4px);"
+        @click="closeRight"
+        aria-hidden="true"
+      ></div>
+    </Transition>
+
+    <!-- Panel -->
+    <Transition name="sb-panel">
+      <aside
+        v-if="showRightSidebar"
+        class="fixed right-0 top-0 bottom-0 z-40 w-[360px] max-w-[88vw] flex flex-col border-l shadow-2xl"
+        :style="{
+          backgroundColor: 'var(--bg-card)',
+          borderColor: 'var(--border-card)',
+        }"
+        role="complementary"
+        aria-label="用户设置"
+      >
+        <!-- Header -->
+        <div
+          class="flex items-center justify-between px-6 py-4 border-b shrink-0"
+          :style="{ borderColor: 'var(--border-card)' }"
+        >
+          <div class="flex items-center gap-2.5">
+            <Settings :size="16" :stroke-width="1.5" :color="'var(--accent)'" />
+            <h3
+              class="text-xs font-black tracking-widest uppercase"
+              :style="{ color: 'var(--text-primary)' }"
+            >
+              设置
+            </h3>
+          </div>
+          <button
+            @click="closeRight"
+            aria-label="关闭设置"
+            class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
+            :style="{ color: 'var(--text-muted)' }"
+          >
+            <X :size="16" :stroke-width="2" />
+          </button>
+        </div>
+
+        <!-- Content -->
+        <div class="flex-1 overflow-y-auto py-5 px-6 space-y-8">
+          <!-- ═══ Account Section ═══ -->
+          <section class="space-y-3.5">
+            <div class="flex items-center gap-2">
+              <User :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+              <h4
+                class="text-[11px] font-bold uppercase tracking-wider"
+                :style="{ color: 'var(--text-muted)' }"
+              >
+                账户
+              </h4>
+            </div>
+
+            <!-- Logged in -->
+            <div
+              v-if="isLoggedIn"
+              class="p-4 rounded-[var(--radius-md)] border space-y-3.5"
+              :style="{
+                backgroundColor: 'var(--bg-secondary)',
+                borderColor: 'var(--border-card)',
+              }"
+            >
+              <div class="flex items-center gap-3">
+                <div
+                  class="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                  :style="{ backgroundColor: 'var(--accent-soft)' }"
+                >
+                  <User :size="18" :stroke-width="1.5" :color="'var(--accent)'" />
+                </div>
+                <div class="min-w-0">
+                  <p class="text-sm font-bold truncate" :style="{ color: 'var(--text-primary)' }">
+                    {{ currentUser }}
+                  </p>
+                  <p class="text-[10px] uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+                    已登录
+                  </p>
+                </div>
+              </div>
+              <button
+                @click="logout"
+                class="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] border cursor-pointer transition-all duration-200 select-none"
+                :style="{
+                  backgroundColor: 'transparent',
+                  color: 'var(--text-muted)',
+                  borderColor: 'var(--border-card)',
+                }"
+                @mouseenter="(e) => {
+                  e.target.style.backgroundColor = 'rgba(239,68,68,0.08)';
+                  e.target.style.color = '#EF4444';
+                  e.target.style.borderColor = 'rgba(239,68,68,0.25)';
+                }"
+                @mouseleave="(e) => {
+                  e.target.style.backgroundColor = 'transparent';
+                  e.target.style.color = 'var(--text-muted)';
+                  e.target.style.borderColor = 'var(--border-card)';
+                }"
+              >
+                <LogOut :size="13" :stroke-width="2" />
+                退出登录
+              </button>
+            </div>
+
+            <!-- Logged out -->
+            <div
+              v-else
+              class="p-4 rounded-[var(--radius-md)] border space-y-3.5"
+              :style="{
+                backgroundColor: 'var(--bg-secondary)',
+                borderColor: 'var(--border-card)',
+              }"
+            >
+              <p class="text-xs leading-relaxed" :style="{ color: 'var(--text-muted)' }">
+                登录以同步偏好设置，或注册新账户。
+              </p>
+              <div class="flex gap-2.5">
+                <button
+                  @click="handleLoginClick"
+                  class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] cursor-pointer transition-all duration-200 select-none"
+                  :style="{
+                    backgroundColor: 'var(--btn-primary-bg)',
+                    color: 'var(--btn-primary-text)',
+                  }"
+                  @mouseenter="(e) => { e.target.style.backgroundColor = 'var(--btn-primary-hover)'; }"
+                  @mouseleave="(e) => { e.target.style.backgroundColor = 'var(--btn-primary-bg)'; }"
+                >
+                  <LogIn :size="13" :stroke-width="2" />
+                  登录
+                </button>
+                <button
+                  @click="handleLoginClick('register')"
+                  class="flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] border cursor-pointer transition-all duration-200 select-none"
+                  :style="{
+                    backgroundColor: 'transparent',
+                    color: 'var(--text-secondary)',
+                    borderColor: 'var(--border-card)',
+                  }"
+                  @mouseenter="(e) => {
+                    e.target.style.backgroundColor = 'var(--btn-secondary-bg)';
+                    e.target.style.color = 'var(--text-primary)';
+                  }"
+                  @mouseleave="(e) => {
+                    e.target.style.backgroundColor = 'transparent';
+                    e.target.style.color = 'var(--text-secondary)';
+                  }"
+                >
+                  <UserPlus :size="13" :stroke-width="2" />
+                  注册
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ═══ Theme Section ═══ -->
+          <section class="space-y-3.5">
+            <div class="flex items-center gap-2">
+              <Palette :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+              <h4
+                class="text-[11px] font-bold uppercase tracking-wider"
+                :style="{ color: 'var(--text-muted)' }"
+              >
+                主题
+              </h4>
+            </div>
+
+            <!-- Vertical theme list -->
+            <div class="space-y-1.5">
+              <button
+                v-for="t in themes"
+                :key="t.id"
+                :aria-pressed="currentTheme.value === t.id"
+                :aria-label="`切换至${t.label}主题`"
+                class="w-full flex items-center gap-3 px-4 py-3 text-sm font-semibold rounded-[var(--radius-md)] transition-all duration-250 cursor-pointer select-none border text-left"
+                :style="{
+                  backgroundColor: currentTheme.value === t.id ? 'var(--accent-soft)' : 'var(--bg-secondary)',
+                  color: currentTheme.value === t.id ? 'var(--accent)' : 'var(--text-secondary)',
+                  borderColor: currentTheme.value === t.id ? 'var(--accent)' : 'var(--border-card)',
+                }"
+                @click="setTheme(t.id)"
+                @mouseenter="(e) => {
+                  if (currentTheme.value !== t.id) {
+                    e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
+                    e.currentTarget.style.color = 'var(--text-primary)';
+                  }
+                }"
+                @mouseleave="(e) => {
+                  if (currentTheme.value !== t.id) {
+                    e.currentTarget.style.backgroundColor = 'var(--bg-secondary)';
+                    e.currentTarget.style.color = 'var(--text-secondary)';
+                  }
+                }"
+              >
+                <component
+                  :is="themeIconMap[t.icon]"
+                  :size="18"
+                  :stroke-width="1.5"
+                  :color="currentTheme.value === t.id ? 'var(--accent)' : 'var(--icon-color)'"
+                  class="shrink-0"
+                />
+                <span class="truncate">{{ t.label }}</span>
+                <Check
+                  v-if="currentTheme.value === t.id"
+                  :size="14"
+                  :stroke-width="2.5"
+                  :color="'var(--accent)'"
+                  class="shrink-0 ml-auto"
+                />
+              </button>
+            </div>
+          </section>
+
+          <!-- ═══ Search Engine Section ═══ -->
+          <section class="space-y-3.5">
+            <div class="flex items-center gap-2">
+              <Search :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+              <h4
+                class="text-[11px] font-bold uppercase tracking-wider"
+                :style="{ color: 'var(--text-muted)' }"
+              >
+                默认搜索引擎
+              </h4>
+            </div>
+
+            <p class="text-[11px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
+              在搜索框中按 <strong style="color: var(--text-primary)">Enter</strong> 将使用所选引擎搜索
+            </p>
+
+            <!-- Search engine list -->
+            <div class="space-y-1">
+              <button
+                v-for="eng in searchEngines"
+                :key="eng.id"
+                :aria-pressed="searchEngine === eng.id"
+                class="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm font-medium rounded-[var(--radius-md)] transition-all duration-200 cursor-pointer select-none border text-left"
+                :style="{
+                  backgroundColor: searchEngine === eng.id ? 'var(--accent-soft)' : 'var(--bg-secondary)',
+                  color: searchEngine === eng.id ? 'var(--accent)' : 'var(--text-secondary)',
+                  borderColor: searchEngine === eng.id ? 'var(--accent)' : 'var(--border-card)',
+                }"
+                @click="setSearchEngine(eng.id)"
+                @mouseenter="(e) => {
+                  if (searchEngine !== eng.id) {
+                    e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
+                    e.currentTarget.style.color = 'var(--text-primary)';
+                  }
+                }"
+                @mouseleave="(e) => {
+                  if (searchEngine !== eng.id) {
+                    e.currentTarget.style.backgroundColor = 'var(--bg-secondary)';
+                    e.currentTarget.style.color = 'var(--text-secondary)';
+                  }
+                }"
+              >
+                <span class="truncate">{{ eng.label }}</span>
+                <Check
+                  v-if="searchEngine === eng.id"
+                  :size="13"
+                  :stroke-width="2.5"
+                  :color="'var(--accent)'"
+                  class="shrink-0 ml-auto"
+                />
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Footer -->
+        <div
+          class="px-6 py-3 border-t shrink-0"
+          :style="{ borderColor: 'var(--border-card)' }"
+        >
+          <p class="text-[10px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
+            设置自动保存 · Esc 关闭
+          </p>
+        </div>
+      </aside>
+    </Transition>
+  </Teleport>
+</template>
+
+<style scoped>
+/* ── Backdrop fade ── */
+.sb-backdrop-enter-active,
+.sb-backdrop-leave-active {
+  transition: opacity 0.3s ease;
+}
+.sb-backdrop-enter-from,
+.sb-backdrop-leave-to {
+  opacity: 0;
+}
+
+/* ── Panel slide ── */
+.sb-panel-enter-active {
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.sb-panel-leave-active {
+  transition: transform 0.22s ease-in;
+}
+.sb-panel-enter-from {
+  transform: translateX(100%);
+}
+.sb-panel-leave-to {
+  transform: translateX(100%);
+}
+</style>

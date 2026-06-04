@@ -1,0 +1,174 @@
+import { ref, computed } from 'vue'
+
+// Static fallback data
+import { navLinks as fallbackLinks, categories as fallbackCategories } from '../data/navLinks'
+
+const API_BASE = '/api/nav'
+
+// Module-level reactive state (shared across components)
+const navLinks = ref([...fallbackLinks])
+const categories = ref([...fallbackCategories])
+const loading = ref(false)
+const loaded = ref(false)
+const error = ref('')
+
+/**
+ * Fetch nav data from API. Falls back to static data on failure.
+ */
+async function fetchNavData() {
+  if (loading.value) return
+  loading.value = true
+  error.value = ''
+
+  try {
+    const res = await fetch(`${API_BASE}/data`)
+    if (!res.ok) throw new Error(`API returned ${res.status}`)
+    const data = await res.json()
+
+    categories.value = data.categories || []
+    // Map DB fields → frontend expected shape
+    navLinks.value = (data.navLinks || []).map((l) => ({
+      ...l,
+      category: l.category_id || l.category,
+      clicks: l.click_count,
+    }))
+    loaded.value = true
+  } catch (err) {
+    console.warn('[useNavData] API unavailable, using fallback data:', err.message)
+    // Keep fallback data already set in refs
+    error.value = err.message
+  } finally {
+    loading.value = false
+  }
+}
+
+/**
+ * Get auth headers from localStorage session.
+ */
+function getAuthHeaders() {
+  try {
+    const s = JSON.parse(localStorage.getItem('nax-session') || 'null')
+    return s?.token ? { Authorization: `Bearer ${s.token}`, 'Content-Type': 'application/json' } : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Admin helpers. All return null on success or error message string on failure.
+ */
+async function apiFetch(url, options = {}) {
+  const res = await fetch(`${API_BASE}${url}`, {
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders(), ...options.headers },
+    ...options,
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || `请求失败 (${res.status})`)
+  return data
+}
+
+// ── Category mutations ──
+
+async function createCategory(cat) {
+  await apiFetch('/categories', { method: 'POST', body: JSON.stringify(cat) })
+  await fetchNavData()
+  return null
+}
+
+async function updateCategory(id, updates) {
+  await apiFetch(`/categories/${encodeURIComponent(id)}`, {
+    method: 'PUT', body: JSON.stringify(updates),
+  })
+  await fetchNavData()
+  return null
+}
+
+async function deleteCategory(id) {
+  await apiFetch(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  await fetchNavData()
+  return null
+}
+
+async function reorderCategories(orderedIds) {
+  await apiFetch('/categories/reorder', {
+    method: 'PUT', body: JSON.stringify({ orderedIds }),
+  })
+  await fetchNavData()
+  return null
+}
+
+// ── Link mutations ──
+
+async function createLink(link) {
+  await apiFetch('/links', { method: 'POST', body: JSON.stringify(link) })
+  await fetchNavData()
+  return null
+}
+
+async function updateLink(id, updates) {
+  await apiFetch(`/links/${encodeURIComponent(id)}`, {
+    method: 'PUT', body: JSON.stringify(updates),
+  })
+  await fetchNavData()
+  return null
+}
+
+async function deleteLink(id) {
+  await apiFetch(`/links/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  await fetchNavData()
+  return null
+}
+
+async function reorderLinks(categoryId, orderedIds) {
+  await apiFetch('/links/reorder', {
+    method: 'PUT', body: JSON.stringify({ category_id: categoryId, orderedIds }),
+  })
+  await fetchNavData()
+  return null
+}
+
+// ── Import / Export / Seed ──
+
+async function exportData() {
+  return apiFetch('/export', { method: 'POST' })
+}
+
+async function importData(data, mode = 'replace') {
+  const result = await apiFetch('/import', {
+    method: 'POST', body: JSON.stringify({ data, mode }),
+  })
+  await fetchNavData()
+  return result
+}
+
+async function seedData() {
+  const result = await apiFetch('/seed', { method: 'POST' })
+  await fetchNavData()
+  return result
+}
+
+/**
+ * The main composable.
+ */
+export function useNavData() {
+  return {
+    navLinks,
+    categories,
+    loading,
+    loaded,
+    error,
+    fetchNavData,
+    // Admin mutations
+    createCategory,
+    updateCategory,
+    deleteCategory,
+    reorderCategories,
+    createLink,
+    updateLink,
+    deleteLink,
+    reorderLinks,
+    exportData,
+    importData,
+    seedData,
+  }
+}

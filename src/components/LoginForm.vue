@@ -9,11 +9,11 @@ import {
 const auth = inject('auth')
 const {
   showModal, closeLogin, login, register, resetPassword,
-  sendVerificationCode, sendResetCode, currentUser,
+  sendVerificationCode, sendResetCode, currentUser, loginTab,
 } = auth
 
 // ── Tab state ──────────────────────────────────
-const activeTab = ref('login') // 'login' | 'register' | 'forgot'
+const activeTab = ref(loginTab.value) // 'login' | 'register' | 'forgot'
 
 // ── Shared state ───────────────────────────────
 const formState = ref('idle') // 'idle' | 'loading' | 'success' | 'error'
@@ -114,7 +114,7 @@ async function handleSendCode() {
   }
 
   try {
-    sendVerificationCode(registerForm.email)
+    await sendVerificationCode(registerForm.email)
     codeCooldown.value = 60
     cooldownTimer = setInterval(() => {
       codeCooldown.value--
@@ -179,7 +179,7 @@ async function handleForgotSendCode() {
     return
   }
   try {
-    sendResetCode(forgotForm.email)
+    await sendResetCode(forgotForm.email)
     codeCooldown.value = 60
     cooldownTimer = setInterval(() => {
       codeCooldown.value--
@@ -264,6 +264,13 @@ function switchTab(tab) {
   resetAll()
   activeTab.value = tab
 }
+
+// Sync activeTab with loginTab when modal opens
+watch(showModal, (val) => {
+  if (val) {
+    activeTab.value = loginTab.value
+  }
+})
 
 // Watch tab changes to reset form
 watch(activeTab, () => {

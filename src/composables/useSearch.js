@@ -1,15 +1,37 @@
 import { ref, computed } from 'vue'
 
-export function useSearch(navLinks) {
-  const query = ref('')
-  const isFocused = ref(false)
+const SEARCH_ENGINE_KEY = 'nax-search-engine'
 
+export const searchEngines = [
+  { id: 'google', label: 'Google', url: 'https://www.google.com/search?q={query}' },
+  { id: 'baidu', label: '百度', url: 'https://www.baidu.com/s?wd={query}' },
+  { id: 'bing', label: 'Bing', url: 'https://www.bing.com/search?q={query}' },
+  { id: 'duckduckgo', label: 'DuckDuckGo', url: 'https://duckduckgo.com/?q={query}' },
+  { id: 'github', label: 'GitHub', url: 'https://github.com/search?q={query}' },
+  { id: 'npm', label: 'npm', url: 'https://www.npmjs.com/search?q={query}' },
+  { id: 'mdn', label: 'MDN', url: 'https://developer.mozilla.org/search?q={query}' },
+]
+
+function loadSearchEngine() {
+  try {
+    const stored = localStorage.getItem(SEARCH_ENGINE_KEY)
+    if (stored && searchEngines.some((e) => e.id === stored)) return stored
+  } catch { /* noop */ }
+  return 'google'
+}
+
+// Module-level reactive state
+const searchEngine = ref(loadSearchEngine())
+const query = ref('')
+const isFocused = ref(false)
+
+export function useSearch(navLinks, categories) {
   // Debounced search filter
   const filteredLinks = computed(() => {
     const q = query.value.trim().toLowerCase()
-    if (!q) return navLinks.value || navLinks
+    const links = navLinks?.value || navLinks || []
+    if (!q) return links
 
-    const links = navLinks.value || navLinks
     return links.filter((link) => {
       const searchText = [
         link.title,
@@ -22,8 +44,22 @@ export function useSearch(navLinks) {
     })
   })
 
+  // Filtered links grouped by category (always, even during search)
+  const groupedFilteredLinks = computed(() => {
+    const cats = categories?.value || categories || []
+    const filtered = filteredLinks.value
+
+    return cats
+      .map((cat) => ({
+        ...cat,
+        links: filtered.filter((l) => l.category === cat.id),
+      }))
+      .filter((g) => g.links.length > 0)
+  })
+
   const hasResults = computed(() => filteredLinks.value.length > 0)
   const isEmpty = computed(() => query.value.trim().length > 0 && filteredLinks.value.length === 0)
+  const isSearching = computed(() => query.value.trim().length > 0)
 
   function clearSearch() {
     query.value = ''
@@ -33,13 +69,44 @@ export function useSearch(navLinks) {
     query.value = value
   }
 
+  // ── Search engine ──────────────────────────
+  function setSearchEngine(engineId) {
+    const engine = searchEngines.find((e) => e.id === engineId)
+    if (!engine) return
+    searchEngine.value = engineId
+    localStorage.setItem(SEARCH_ENGINE_KEY, engineId)
+  }
+
+  function getSearchEngine() {
+    return searchEngines.find((e) => e.id === searchEngine.value) || searchEngines[0]
+  }
+
+  /**
+   * Open external search in a new tab.
+   */
+  function searchExternally(q) {
+    const term = (q || query.value).trim()
+    if (!term) return
+    const engine = getSearchEngine()
+    const url = engine.url.replace('{query}', encodeURIComponent(term))
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
   return {
     query,
     isFocused,
     filteredLinks,
+    groupedFilteredLinks,
     hasResults,
     isEmpty,
+    isSearching,
     clearSearch,
     setQuery,
+    // Search engine
+    searchEngine,
+    searchEngines,
+    setSearchEngine,
+    getSearchEngine,
+    searchExternally,
   }
 }

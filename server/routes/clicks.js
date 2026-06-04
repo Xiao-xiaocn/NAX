@@ -1,0 +1,105 @@
+import { Router } from 'express'
+import pool from '../db.js'
+
+const router = Router()
+
+/**
+ * Get client IP from request (handles proxies).
+ */
+function getClientIP(req) {
+  const forwarded = req.headers['x-forwarded-for']
+  if (forwarded) {
+    return forwarded.split(',')[0].trim()
+  }
+  return req.socket?.remoteAddress || req.ip || ''
+}
+
+// ── POST /api/clicks ──────────────────────────────
+
+router.post('/', async (req, res) => {
+  try {
+    const { link_id } = req.body
+
+    if (!link_id) {
+      return res.status(400).json({ error: 'link_id is required' })
+    }
+
+    const ip = getClientIP(req)
+    const userAgent = (req.headers['user-agent'] || '').slice(0, 512)
+
+    await pool.query(
+      'INSERT INTO clicks (link_id, ip_address, user_agent) VALUES (?, ?, ?)',
+      [link_id, ip, userAgent],
+    )
+
+    res.status(201).json({ ok: true })
+  } catch (err) {
+    console.error('[clicks]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── GET /api/clicks/stats ─────────────────────────
+// Returns click counts grouped by link_id.
+
+router.get('/stats', async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT link_id, COUNT(*) AS count
+       FROM clicks
+       GROUP BY link_id
+       ORDER BY count DESC`,
+    )
+
+    // Build a map of link_id → count
+    const stats = {}
+    for (const row of rows) {
+      stats[row.link_id] = row.count
+    }
+
+    // Also return total clicks and recent 24h counts
+    const [totalRow] = await pool.query('SELECT COUNT(*) AS total FROM clicks')
+    const [recentRow] = await pool.query(
+      'SELECT COUNT(*) AS total FROM clicks WHERE created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)',
+    )
+
+    res.json({
+      linkStats: stats,
+      totalClicks: totalRow[0]?.total || 0,
+      recent24h: recentRow[0]?.total || 0,
+    })
+  } catch (err) {
+    console.error('[clicks/stats]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── GET /api/clicks/recent?link_id=xxx&limit=20 ───
+// Returns recent click records for a specific link (or all).
+
+router.get('/recent', async (req, res) => {
+  try {
+    const { link_id, limit = 50 } = req.query
+    const numLimit = Math.min(Math.max(1, parseInt(limit, 10) || 50), 200)
+
+    let query = 'SELECT link_id, ip_address, user_agent, created_at FROM clicks'
+    const params = []
+
+    if (link_id) {
+      query += ' WHERE link_id = ?'
+      params.push(link_id)
+    }
+
+    query += ' ORDER BY created_at DESC LIMIT ?'
+    params.push(numLimit)
+
+    const [rows] = await pool.query(query, params)
+
+    res.json({ clicks: rows })
+  } catch (err) {
+    console.error('[clicks/recent]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+export default router

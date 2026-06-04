@@ -1,27 +1,40 @@
 <script setup>
-import { provide } from 'vue'
+import { provide, onMounted } from 'vue'
 import { useTheme } from './composables/useTheme'
 import { useSearch } from './composables/useSearch'
 import { useAuth } from './composables/useAuth'
-import { navLinks } from './data/navLinks'
+import { useSidebar } from './composables/useSidebar'
+import { useClicks } from './composables/useClicks'
+import { useNavData } from './composables/useNavData'
 import StatusBar from './components/StatusBar.vue'
-import SearchBox from './components/SearchBox.vue'
-import NavGrid from './components/NavGrid.vue'
 import LoginForm from './components/LoginForm.vue'
+import LeftSidebar from './components/LeftSidebar.vue'
+import RightSidebar from './components/RightSidebar.vue'
 
 const theme = useTheme()
-const search = useSearch(navLinks)
+const { navLinks, categories, fetchNavData } = useNavData()
+const search = useSearch(navLinks, categories)
 const auth = useAuth()
+const sidebar = useSidebar()
+const clicks = useClicks()
 
-// Provide theme, search, and auth to all child components
+// Provide theme, search, auth, sidebar, clicks, and nav data
 provide('theme', theme)
 provide('search', search)
 provide('auth', auth)
-provide('navLinks', navLinks)
+provide('sidebar', sidebar)
+provide('clicks', clicks)
+provide('navLinks', { navLinks, categories })
+
+// On mount: verify session & fetch click stats
+onMounted(() => {
+  auth.verifySession()
+  clicks.fetchStats()
+})
 </script>
 
 <template>
-  <div class="min-h-screen transition-all duration-500" style="background-color: var(--bg-primary); color: var(--text-primary)">
+  <div class="h-screen flex overflow-hidden transition-all duration-500" style="background-color: var(--bg-primary); color: var(--text-primary)">
     <!-- Decorative background blobs for glass theme -->
     <div
       v-if="theme.currentTheme.value === 'glass'"
@@ -39,13 +52,29 @@ provide('navLinks', navLinks)
       </div>
     </div>
 
-    <div class="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-8 sm:space-y-14">
-      <StatusBar />
-      <SearchBox />
-      <NavGrid />
+    <!-- Left sidebar (in-flow, pushes content on desktop) -->
+    <LeftSidebar />
+
+    <!-- Main content area (flex column: fixed top bar + scrollable grid) -->
+    <div class="flex-1 min-w-0 relative z-10 flex flex-col overflow-hidden">
+      <!-- Fixed top bar -->
+      <div class="shrink-0 px-4 sm:px-6 lg:px-8 pt-6 sm:pt-10">
+        <div class="max-w-6xl mx-auto">
+          <StatusBar />
+        </div>
+      </div>
+      <!-- Scrollable content -->
+      <div class="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-10">
+        <div class="max-w-6xl mx-auto">
+          <router-view />
+        </div>
+      </div>
     </div>
 
-    <!-- Login modal (rendered via Teleport to body) -->
+    <!-- Right sidebar (overlay via Teleport) -->
+    <RightSidebar />
+
+    <!-- Login modal (via Teleport) -->
     <LoginForm />
   </div>
 </template>

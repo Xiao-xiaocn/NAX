@@ -1,10 +1,10 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import {
   GitFork, Brain, Sparkles, BookOpen, MessageCircle,
   Package, Zap, Palette, Component, PenTool,
   Triangle, LineChart, Database, FileCode, Command,
-  Circle, ArrowUpRight,
+  Circle, ArrowUpRight, MousePointerClick,
 } from '@lucide/vue'
 
 const props = defineProps({
@@ -13,6 +13,8 @@ const props = defineProps({
     required: true,
   },
 })
+
+const clicks = inject('clicks', null)
 
 const iconMap = {
   GitFork, Brain, Sparkles, BookOpen, MessageCircle,
@@ -23,8 +25,15 @@ const iconMap = {
 
 const IconComponent = computed(() => iconMap[props.link.icon] || Circle)
 
-function formatClicks(clicks) {
-  return clicks
+const clickCount = computed(() => {
+  if (!clicks) return props.link.clicks || ''
+  return clicks.getFormattedClicks(props.link.id)
+})
+
+function handleClick() {
+  if (clicks) {
+    clicks.recordClick(props.link.id)
+  }
 }
 </script>
 
@@ -41,6 +50,7 @@ function formatClicks(clicks) {
       borderRadius: 'var(--radius-lg)',
       boxShadow: 'var(--shadow-card)',
     }"
+    @click="handleClick"
     @mouseenter="(e) => {
       e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
       e.currentTarget.style.boxShadow = 'var(--shadow-card-hover)';
@@ -58,14 +68,6 @@ function formatClicks(clicks) {
       e.currentTarget.style.transform = 'translateY(-2px)';
     }"
   >
-    <!-- Click count badge -->
-    <div class="absolute top-4 right-4 flex items-center gap-1 text-[10px] font-mono font-bold"
-      :style="{ color: 'var(--text-muted)' }"
-    >
-      <span class="uppercase tracking-wider">Clicks</span>
-      <span>{{ link.clicks }}</span>
-    </div>
-
     <!-- Card content -->
     <div class="flex items-center gap-4">
       <!-- Icon container -->
@@ -86,7 +88,7 @@ function formatClicks(clicks) {
       </div>
 
       <!-- Text -->
-      <div class="overflow-hidden min-w-0 space-y-0.5">
+      <div class="overflow-hidden min-w-0 space-y-0.5 flex-1">
         <div class="flex items-center gap-1.5">
           <h4
             class="text-sm font-bold tracking-tight truncate"
@@ -107,6 +109,16 @@ function formatClicks(clicks) {
         >
           {{ link.description }}
         </p>
+      </div>
+
+      <!-- Click count badge -->
+      <div
+        v-if="clickCount"
+        class="flex items-center gap-1 shrink-0 opacity-40 group-hover:opacity-70 transition-opacity duration-300"
+        :style="{ color: 'var(--text-muted)' }"
+      >
+        <MousePointerClick :size="11" :stroke-width="1.5" />
+        <span class="text-[10px] font-semibold tabular-nums">{{ clickCount }}</span>
       </div>
     </div>
 

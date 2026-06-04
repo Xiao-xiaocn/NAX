@@ -1,0 +1,236 @@
+<script setup>
+import { ref, watch, computed } from 'vue'
+import { X, Hash } from '@lucide/vue'
+import {
+  Brain, GitFork, Component, Palette, Cloud,
+  Sparkles, Zap, BookOpen, MessageCircle, Package,
+  PenTool, Triangle, LineChart, Database, FileCode,
+  Command, Circle, Globe, Bot, Wrench, Cpu,
+  Camera, Music, Video, ShoppingBag, Heart,
+} from '@lucide/vue'
+
+const props = defineProps({
+  category: { type: Object, default: null },
+  categories: { type: Array, required: true },
+})
+
+const emit = defineEmits(['close', 'saved'])
+
+const isEdit = !!props.category
+const id = ref('')
+const label = ref('')
+const icon = ref('Hash')
+const error = ref('')
+const saving = ref(false)
+
+const iconOptions = [
+  'Brain', 'GitFork', 'Component', 'Palette', 'Cloud',
+  'Sparkles', 'Zap', 'BookOpen', 'MessageCircle', 'Package',
+  'PenTool', 'Triangle', 'LineChart', 'Database', 'FileCode',
+  'Command', 'Circle', 'Globe', 'Bot', 'Wrench', 'Cpu',
+  'Camera', 'Music', 'Video', 'ShoppingBag', 'Heart', 'Hash',
+]
+
+const iconMap = {
+  Brain, GitFork, Component, Palette, Cloud,
+  Sparkles, Zap, BookOpen, MessageCircle, Package,
+  PenTool, Triangle, LineChart, Database, FileCode,
+  Command, Circle, Globe, Bot, Wrench, Cpu,
+  Camera, Music, Video, ShoppingBag, Heart, Hash,
+}
+
+const currentIconComponent = computed(() => iconMap[icon.value] || Hash)
+
+watch(() => props.category, (cat) => {
+  if (cat) {
+    id.value = cat.id || ''
+    label.value = cat.label || ''
+    icon.value = cat.icon || 'Hash'
+  }
+}, { immediate: true })
+
+function validate() {
+  if (!id.value.trim()) { error.value = '请输入分类 ID'; return false }
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(id.value.trim())) { error.value = 'ID 只能包含小写字母、数字和连字符'; return false }
+  if (!label.value.trim()) { error.value = '请输入分类名称'; return false }
+  if (!isEdit && props.categories.some(c => c.id === id.value.trim())) {
+    error.value = '该 ID 已存在'; return false
+  }
+  return true
+}
+
+async function handleSubmit() {
+  error.value = ''
+  if (!validate()) return
+  saving.value = true
+  emit('saved', {
+    id: id.value.trim(),
+    label: label.value.trim(),
+    icon: icon.value,
+    isEdit,
+  })
+}
+
+function handleClose() {
+  emit('close')
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <div
+      class="fixed inset-0 z-50 flex items-center justify-center p-4"
+      @click.self="handleClose"
+    >
+      <div class="fixed inset-0 transition-opacity duration-300" :style="{ backgroundColor: 'rgba(0,0,0,0.5)' }"></div>
+
+      <div
+        class="relative w-full max-w-sm rounded-[var(--radius-xl)] border shadow-xl p-6 space-y-4 animate-scale-in z-10"
+        :style="{
+          backgroundColor: 'var(--bg-card)',
+          borderColor: 'var(--border-card)',
+          boxShadow: 'var(--shadow-card-hover)',
+        }"
+      >
+        <!-- Header -->
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-black uppercase tracking-wider" :style="{ color: 'var(--text-primary)' }">
+            {{ isEdit ? '编辑分类' : '新建分类' }}
+          </h3>
+          <button
+            @click="handleClose"
+            class="p-1 rounded-lg cursor-pointer hover:opacity-70 transition-opacity"
+            :style="{ color: 'var(--text-muted)' }"
+            aria-label="关闭"
+          >
+            <X :size="16" :stroke-width="2" />
+          </button>
+        </div>
+
+        <!-- Form -->
+        <div class="space-y-3">
+          <!-- ID -->
+          <div class="space-y-1">
+            <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+              分类 ID
+            </label>
+            <input
+              v-model="id"
+              :disabled="isEdit"
+              type="text"
+              placeholder="例如: tools, ai"
+              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none transition-all duration-200 disabled:opacity-50"
+              :style="{
+                backgroundColor: 'var(--bg-input)',
+                borderColor: 'var(--border-input)',
+                color: 'var(--text-primary)',
+              }"
+            />
+          </div>
+
+          <!-- Label -->
+          <div class="space-y-1">
+            <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+              名称
+            </label>
+            <input
+              v-model="label"
+              type="text"
+              placeholder="例如: AI 工具"
+              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none transition-all duration-200"
+              :style="{
+                backgroundColor: 'var(--bg-input)',
+                borderColor: 'var(--border-input)',
+                color: 'var(--text-primary)',
+              }"
+            />
+          </div>
+
+          <!-- Icon preview + picker -->
+          <div class="space-y-1">
+            <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+              图标预览
+            </label>
+            <div
+              class="w-10 h-10 rounded-xl flex items-center justify-center border mb-2"
+              :style="{
+                backgroundColor: 'var(--bg-badge)',
+                borderColor: 'var(--border-card)',
+              }"
+            >
+              <component
+                :is="currentIconComponent"
+                :size="20"
+                :stroke-width="1.5"
+                :color="'var(--accent)'"
+              />
+            </div>
+
+            <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+              选择图标
+            </label>
+            <div class="grid grid-cols-9 gap-1.5">
+              <button
+                v-for="opt in iconOptions"
+                :key="opt"
+                @click="icon = opt"
+                class="p-1.5 rounded-md transition-all duration-150 cursor-pointer border"
+                :style="{
+                  backgroundColor: icon === opt ? 'var(--accent-soft)' : 'var(--bg-input)',
+                  borderColor: icon === opt ? 'var(--accent)' : 'var(--border-input)',
+                }"
+                :aria-label="opt"
+                :title="opt"
+              >
+                <component
+                  :is="iconMap[opt] || Hash"
+                  :size="14"
+                  :stroke-width="1.5"
+                  :color="icon === opt ? 'var(--accent)' : 'var(--text-muted)'"
+                />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Error -->
+        <p v-if="error" class="text-[11px] font-semibold" style="color: #EF4444">{{ error }}</p>
+
+        <!-- Actions -->
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button
+            @click="handleClose"
+            class="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200"
+            :style="{
+              backgroundColor: 'var(--btn-secondary-bg)',
+              color: 'var(--btn-secondary-text)',
+            }"
+          >
+            取消
+          </button>
+          <button
+            @click="handleSubmit"
+            :disabled="saving"
+            class="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200 disabled:opacity-50"
+            :style="{
+              backgroundColor: 'var(--btn-primary-bg)',
+              color: 'var(--btn-primary-text)',
+            }"
+          >
+            {{ isEdit ? '保存' : '创建' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>
+
+<style scoped>
+.animate-scale-in {
+  animation: scaleIn 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.95) translateY(-8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+</style>
