@@ -1,17 +1,32 @@
 <script setup>
-import { inject, onMounted, onUnmounted } from 'vue'
+import { inject, ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   X, Settings, User, Palette, LogIn, LogOut, UserPlus,
-  Monitor, Moon, Sparkles, Zap, Search, Check,
+  Monitor, Moon, Sparkles, Zap, Search, Check, EyeOff, Eye,
 } from '@lucide/vue'
 import { useSidebar } from '../composables/useSidebar'
+import { useNavData } from '../composables/useNavData'
 
 const { showRightSidebar, closeRight } = useSidebar()
-const { isLoggedIn, openLogin, logout, currentUser } = inject('auth')
+const auth = inject('auth')
+const isLoggedIn = computed(() => auth.isLoggedIn.value)
+const registrationEnabled = ref(true)
+const userCustomizationEnabled = ref(true)
 const { currentTheme, setTheme, themes } = inject('theme')
 const { searchEngine, searchEngines, setSearchEngine } = inject('search')
+const { customizationEnabled, fetchNavData } = useNavData()
 
 const themeIconMap = { Monitor, Moon, Sparkles, Zap }
+
+const savingPrefs = ref(false)
+
+// Can user customize? Per-user override > global setting
+const canUserCustomize = computed(() => {
+  const override = auth.canCustomize?.value
+  if (override === 1) return true
+  if (override === 0) return false
+  return customizationEnabled.value
+})
 
 // Escape key to close
 function onKeydown(e) {
@@ -20,8 +35,36 @@ function onKeydown(e) {
   }
 }
 
+async function checkRegistrationStatus() {
+  try {
+    const res = await fetch('/api/clicks/settings/public')
+    if (res.ok) {
+      const data = await res.json()
+      registrationEnabled.value = data.registration_enabled !== false
+      userCustomizationEnabled.value = data.user_customization_enabled !== false
+    }
+  } catch {
+    registrationEnabled.value = true
+    userCustomizationEnabled.value = true
+  }
+}
+
+async function toggleHideDefault() {
+  savingPrefs.value = true
+  try {
+    const newVal = !auth.hideDefaultNav.value
+    await auth.updatePreferences({ hide_default_nav: newVal })
+    await fetchNavData()
+  } catch (err) {
+    console.error('[RightSidebar] Failed to save preference:', err)
+  } finally {
+    savingPrefs.value = false
+  }
+}
+
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  checkRegistrationStatus()
 })
 
 onUnmounted(() => {
@@ -31,7 +74,7 @@ onUnmounted(() => {
 function handleLoginClick(tab) {
   const targetTab = (typeof tab === 'string') ? tab : 'login'
   closeRight()
-  setTimeout(() => openLogin(targetTab), 150)
+  setTimeout(() => auth.openLogin(targetTab), 150)
 }
 </script>
 
@@ -116,7 +159,7 @@ function handleLoginClick(tab) {
                 </div>
                 <div class="min-w-0">
                   <p class="text-sm font-bold truncate" :style="{ color: 'var(--text-primary)' }">
-                    {{ currentUser }}
+                    {{ auth.currentUser.value }}
                   </p>
                   <p class="text-[10px] uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
                     已登录
@@ -124,7 +167,7 @@ function handleLoginClick(tab) {
                 </div>
               </div>
               <button
-                @click="logout"
+                @click="auth.logout"
                 class="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] border cursor-pointer transition-all duration-200 select-none"
                 :style="{
                   backgroundColor: 'transparent',
@@ -174,6 +217,7 @@ function handleLoginClick(tab) {
                   登录
                 </button>
                 <button
+                  v-if="registrationEnabled"
                   @click="handleLoginClick('register')"
                   class="flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] border cursor-pointer transition-all duration-200 select-none"
                   :style="{
@@ -194,6 +238,57 @@ function handleLoginClick(tab) {
                   注册
                 </button>
               </div>
+            </div>
+          </section>
+
+          <!-- ═══ Display Section (logged-in users with customization) ═══ -->
+          <section v-if="isLoggedIn && canUserCustomize" class="space-y-3.5">
+            <div class="flex items-center gap-2">
+              <Eye :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+              <h4
+                class="text-[11px] font-bold uppercase tracking-wider"
+                :style="{ color: 'var(--text-muted)' }"
+              >
+                显示
+              </h4>
+            </div>
+
+            <div
+              class="p-4 rounded-[var(--radius-md)] border space-y-3.5"
+              :style="{
+                backgroundColor: 'var(--bg-secondary)',
+                borderColor: 'var(--border-card)',
+              }"
+            >
+              <p class="text-xs leading-relaxed" :style="{ color: 'var(--text-muted)' }">
+                隐藏默认导航后，仅显示你自己创建的链接和分类。
+              </p>
+
+              <button
+                @click="toggleHideDefault"
+                :disabled="savingPrefs"
+                class="w-full flex items-center gap-3 px-4 py-3 text-sm font-semibold rounded-[var(--radius-md)] transition-all duration-200 cursor-pointer select-none border text-left"
+                :style="{
+                  backgroundColor: auth.hideDefaultNav.value ? 'var(--accent-soft)' : 'var(--bg-secondary)',
+                  color: auth.hideDefaultNav.value ? 'var(--accent)' : 'var(--text-secondary)',
+                  borderColor: auth.hideDefaultNav.value ? 'var(--accent)' : 'var(--border-card)',
+                }"
+                @mouseenter="(e) => {
+                  if (!auth.hideDefaultNav.value) {
+                    e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
+                    e.currentTarget.style.color = 'var(--text-primary)';
+                  }
+                }"
+                @mouseleave="(e) => {
+                  if (!auth.hideDefaultNav.value) {
+                    e.currentTarget.style.backgroundColor = 'var(--bg-secondary)';
+                    e.currentTarget.style.color = 'var(--text-secondary)';
+                  }
+                }"
+              >
+                <component :is="auth.hideDefaultNav.value ? EyeOff : Eye" :size="18" :stroke-width="1.5" class="shrink-0" />
+                <span class="truncate">{{ savingPrefs ? '保存中…' : (auth.hideDefaultNav.value ? '仅显示我的导航' : '显示全部导航') }}</span>
+              </button>
             </div>
           </section>
 

@@ -78,7 +78,7 @@ defineExpose({ inputRef })
       role="searchbox"
       aria-label="搜索导航链接，回车使用第三方搜索"
       placeholder="搜索资源...  Ctrl+K 聚焦  回车搜索"
-      class="w-full pl-9 pr-20 py-2.5 bg-transparent border-none outline-none text-sm font-medium transition-all duration-300 placeholder:text-[var(--text-placeholder)]"
+      class="w-full pl-9 pr-10 sm:pr-20 py-2.5 bg-transparent border-none outline-none text-sm font-medium transition-all duration-300 placeholder:text-[var(--text-placeholder)]"
       :style="{
         color: 'var(--text-primary)',
       }"

@@ -4,31 +4,118 @@ import { requireAdmin, requireAuth, optionalAuth } from '../middleware/auth.js'
 
 const router = Router()
 
+// ── Helper: check if user can customize ─────────────
+async function checkCustomization(req, res, next) {
+  try {
+    // Check global setting
+    const [rows] = await pool.query(
+      "SELECT setting_value FROM settings WHERE setting_key = 'user_customization_enabled'"
+    )
+    const globalEnabled = rows.length === 0 || rows[0].setting_value !== 'false'
+
+    // Check per-user override
+    const [user] = await pool.query(
+      'SELECT can_customize FROM users WHERE id = ?',
+      [req.user.id],
+    )
+
+    const canCustomize = (user[0]?.can_customize === 1)
+      || (user[0]?.can_customize !== 0 && globalEnabled)
+
+    if (!canCustomize) {
+      return res.status(403).json({ error: '用户自定义功能已被管理员关闭' })
+    }
+    next()
+  } catch (err) {
+    console.error('[nav/checkCustomization]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+}
+
 // ═══════════════════════════════════════════════════════
 //  PUBLIC: Navigation data (auth-aware visibility)
 // ═══════════════════════════════════════════════════════
 
 router.get('/data', optionalAuth, async (req, res) => {
   try {
-    let catWhere, linkWhere, params
+    // Fetch user preferences (hide_default_nav, can_customize) for authenticated users
+    if (req.user && !req.user.is_admin) {
+      try {
+        const [prefs] = await pool.query(
+          'SELECT hide_default_nav, can_customize FROM users WHERE id = ?',
+          [req.user.id],
+        )
+        if (prefs.length > 0) {
+          req.user.hide_default_nav = !!prefs[0].hide_default_nav
+          req.user.can_customize = prefs[0].can_customize // null | 0 | 1
+        }
+      } catch { /* ignore — non-critical */ }
+    }
+
+    // Query global customization setting + super admin ID
+    let customizationEnabled = true
+    let superAdminId = null
+    try {
+      const [settingRows] = await pool.query(
+        "SELECT setting_value FROM settings WHERE setting_key = 'user_customization_enabled'"
+      )
+      if (settingRows.length > 0) {
+        customizationEnabled = settingRows[0].setting_value !== 'false'
+      }
+
+      const [saRows] = await pool.query(
+        'SELECT id FROM users WHERE is_super_admin = 1 LIMIT 1'
+      )
+      if (saRows.length > 0) superAdminId = saRows[0].id
+    } catch { /* ignore — keep defaults */ }
+
+    let catWhere, linkWhere, catParams, linkParams
 
     if (req.user && req.user.is_admin) {
+      // Admin: see everything
       catWhere = '1=1'
       linkWhere = '1=1'
-      params = []
+      catParams = []
+      linkParams = []
     } else if (req.user) {
-      catWhere = '(is_public = 1 OR user_id = ?)'
-      linkWhere = '(l.is_public = 1 OR l.user_id = ?)'
-      params = [req.user.id, req.user.id]
+      // Determine if user can customize
+      const canCustomize = req.user.can_customize === 1
+        || (req.user.can_customize !== 0 && customizationEnabled)
+
+      // Determine if user hides default nav
+      const hideDefault = req.user.hide_default_nav && canCustomize
+
+      if (hideDefault) {
+        // Only own items
+        catWhere = '(user_id = ?)'
+        linkWhere = '(l.user_id = ?)'
+        catParams = [req.user.id]
+        linkParams = [req.user.id]
+      } else {
+        // Default items (user_id IS NULL or super admin's) + own items
+        if (superAdminId && superAdminId !== req.user.id) {
+          catWhere = '(user_id IS NULL OR user_id = ? OR user_id = ?)'
+          linkWhere = '(l.user_id IS NULL OR l.user_id = ? OR l.user_id = ?)'
+          catParams = [req.user.id, superAdminId]
+          linkParams = [req.user.id, superAdminId]
+        } else {
+          catWhere = '(user_id IS NULL OR user_id = ?)'
+          linkWhere = '(l.user_id IS NULL OR l.user_id = ?)'
+          catParams = [req.user.id]
+          linkParams = [req.user.id]
+        }
+      }
     } else {
+      // Anonymous: only public items
       catWhere = 'is_public = 1'
       linkWhere = 'l.is_public = 1'
-      params = []
+      catParams = []
+      linkParams = []
     }
 
     const [categories] = await pool.query(
       `SELECT * FROM categories WHERE ${catWhere} ORDER BY sort_order ASC, id ASC`,
-      params[0] !== undefined ? [params[0]] : [],
+      catParams,
     )
 
     const [links] = await pool.query(
@@ -41,7 +128,7 @@ router.get('/data', optionalAuth, async (req, res) => {
        ) c ON l.id = c.link_id
        WHERE ${linkWhere}
        ORDER BY l.category_id ASC, l.sort_order ASC, l.id ASC`,
-      req.user && !req.user.is_admin ? [req.user.id] : [],
+      linkParams,
     )
 
     for (const link of links) {
@@ -50,7 +137,7 @@ router.get('/data', optionalAuth, async (req, res) => {
       }
     }
 
-    res.json({ categories, navLinks: links })
+    res.json({ categories, navLinks: links, customizationEnabled })
   } catch (err) {
     console.error('[nav/data]', err)
     res.status(500).json({ error: '服务器内部错误' })
@@ -358,7 +445,7 @@ router.delete('/links/:id', requireAdmin, async (req, res) => {
 //  USER-SCOPED: My Categories (requireAuth, own data only)
 // ═══════════════════════════════════════════════════════
 
-router.post('/my/categories', requireAuth, async (req, res) => {
+router.post('/my/categories', requireAuth, checkCustomization, async (req, res) => {
   try {
     const { id, label, icon = 'Hash', is_public = 0 } = req.body
     if (!id || !label) {
@@ -394,7 +481,7 @@ router.post('/my/categories', requireAuth, async (req, res) => {
   }
 })
 
-router.put('/my/categories/reorder', requireAuth, async (req, res) => {
+router.put('/my/categories/reorder', requireAuth, checkCustomization, async (req, res) => {
   try {
     const { orderedIds } = req.body
     if (!Array.isArray(orderedIds)) {
@@ -415,7 +502,7 @@ router.put('/my/categories/reorder', requireAuth, async (req, res) => {
   }
 })
 
-router.put('/my/categories/:id', requireAuth, async (req, res) => {
+router.put('/my/categories/:id', requireAuth, checkCustomization, async (req, res) => {
   try {
     const { id } = req.params
     const { label, icon, is_public } = req.body
@@ -446,7 +533,7 @@ router.put('/my/categories/:id', requireAuth, async (req, res) => {
   }
 })
 
-router.delete('/my/categories/:id', requireAuth, async (req, res) => {
+router.delete('/my/categories/:id', requireAuth, checkCustomization, async (req, res) => {
   try {
     const { id } = req.params
 
@@ -477,7 +564,7 @@ router.delete('/my/categories/:id', requireAuth, async (req, res) => {
 //  USER-SCOPED: My Links (requireAuth, own data only)
 // ═══════════════════════════════════════════════════════
 
-router.post('/my/links', requireAuth, async (req, res) => {
+router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
   try {
     const { id, title, description = '', url, icon = 'Circle', tags = [], category_id, is_public = 0 } = req.body
     if (!id || !title || !url || !category_id) {
@@ -498,6 +585,18 @@ router.post('/my/links', requireAuth, async (req, res) => {
     const [count] = await pool.query('SELECT COUNT(*) AS cnt FROM nav_links WHERE user_id = ?', [req.user.id])
     if (user[0] && count[0].cnt >= user[0].max_links) {
       return res.status(403).json({ error: `最多创建 ${user[0].max_links} 个链接` })
+    }
+
+    // Verify category belongs to this user (not a system/admin category)
+    const [cat] = await pool.query(
+      'SELECT id, user_id FROM categories WHERE id = ?',
+      [category_id],
+    )
+    if (cat.length === 0) {
+      return res.status(400).json({ error: '所属分类不存在' })
+    }
+    if (cat[0].user_id !== null && cat[0].user_id !== req.user.id) {
+      return res.status(403).json({ error: '不能在其他用户的分类下创建链接' })
     }
 
     const [maxRow] = await pool.query(
@@ -534,11 +633,23 @@ router.post('/my/links', requireAuth, async (req, res) => {
   }
 })
 
-router.put('/my/links/reorder', requireAuth, async (req, res) => {
+router.put('/my/links/reorder', requireAuth, checkCustomization, async (req, res) => {
   try {
     const { category_id, orderedIds } = req.body
     if (!category_id || !Array.isArray(orderedIds)) {
       return res.status(400).json({ error: 'category_id 和 orderedIds 为必填' })
+    }
+
+    // Verify target category belongs to user or is a system category
+    const [cat] = await pool.query(
+      'SELECT id, user_id FROM categories WHERE id = ?',
+      [category_id],
+    )
+    if (cat.length === 0) {
+      return res.status(400).json({ error: '目标分类不存在' })
+    }
+    if (cat[0].user_id !== null && cat[0].user_id !== req.user.id) {
+      return res.status(403).json({ error: '不能将链接移动到其他用户的分类' })
     }
 
     for (let i = 0; i < orderedIds.length; i++) {
@@ -555,7 +666,7 @@ router.put('/my/links/reorder', requireAuth, async (req, res) => {
   }
 })
 
-router.put('/my/links/:id', requireAuth, async (req, res) => {
+router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) => {
   try {
     const { id } = req.params
     const { title, description, url, icon, tags, category_id, is_public } = req.body
@@ -582,6 +693,17 @@ router.put('/my/links/:id', requireAuth, async (req, res) => {
     if (tags !== undefined) { updates.push('tags = ?'); params.push(JSON.stringify(tags)) }
     if (is_public !== undefined) { updates.push('is_public = ?'); params.push(is_public ? 1 : 0) }
     if (category_id !== undefined) {
+      // Verify target category belongs to user or is a system category
+      const [cat] = await pool.query(
+        'SELECT id, user_id FROM categories WHERE id = ?',
+        [category_id],
+      )
+      if (cat.length === 0) {
+        return res.status(400).json({ error: '目标分类不存在' })
+      }
+      if (cat[0].user_id !== null && cat[0].user_id !== req.user.id) {
+        return res.status(403).json({ error: '不能将链接移动到其他用户的分类' })
+      }
       updates.push('category_id = ?')
       params.push(category_id)
     }
@@ -618,7 +740,7 @@ router.put('/my/links/:id', requireAuth, async (req, res) => {
   }
 })
 
-router.delete('/my/links/:id', requireAuth, async (req, res) => {
+router.delete('/my/links/:id', requireAuth, checkCustomization, async (req, res) => {
   try {
     const { id } = req.params
 
@@ -731,7 +853,7 @@ router.post('/import', requireAdmin, async (req, res) => {
     })
   } catch (err) {
     console.error('[nav/import]', err)
-    res.status(500).json({ error: '导入失败：' + err.message })
+    res.status(500).json({ error: '导入失败，请检查数据格式' })
   }
 })
 

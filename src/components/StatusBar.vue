@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { Menu, Settings, Shield, Pencil } from '@lucide/vue'
 import { useSidebar } from '../composables/useSidebar'
 import { useEditMode } from '../composables/useEditMode'
+import { useNavData } from '../composables/useNavData'
 import SearchBox from './SearchBox.vue'
 
 const router = useRouter()
@@ -11,9 +12,19 @@ const { currentTheme } = inject('theme')
 const auth = inject('auth', null)
 const { toggleLeft, toggleRight } = useSidebar()
 const { editMode, toggleEditMode } = useEditMode()
+const { customizationEnabled } = useNavData()
 
 const showAdminLink = computed(() => auth?.isAdmin?.value || false)
 const isLoggedIn = computed(() => auth?.isLoggedIn?.value || false)
+
+// Can user customize? Per-user override > global setting
+const canUserCustomize = computed(() => {
+  if (!isLoggedIn.value) return false
+  const override = auth?.canCustomize?.value
+  if (override === 1) return true
+  if (override === 0) return false
+  return customizationEnabled.value
+})
 
 function goAdmin() {
   router.push('/admin')
@@ -68,9 +79,9 @@ const themeLabels = {
     <!-- Search (flexible center) -->
     <SearchBox />
 
-    <!-- Edit mode toggle (logged-in users) -->
+    <!-- Edit mode toggle (logged-in users with customization permission) -->
     <button
-      v-if="isLoggedIn"
+      v-if="isLoggedIn && canUserCustomize"
       @click="toggleEditMode"
       :aria-label="editMode ? '退出编辑模式' : '编辑模式'"
       class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70 select-none shrink-0"

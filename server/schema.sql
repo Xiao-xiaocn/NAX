@@ -16,11 +16,14 @@ CREATE TABLE IF NOT EXISTS users (
   username         VARCHAR(50)  NOT NULL UNIQUE,
   email            VARCHAR(255) NOT NULL UNIQUE,
   is_admin         TINYINT(1)   NOT NULL DEFAULT 0,
+  is_super_admin   TINYINT(1)   NOT NULL DEFAULT 0,
   max_categories   INT UNSIGNED NOT NULL DEFAULT 20,
   max_links        INT UNSIGNED NOT NULL DEFAULT 50,
   can_create_links TINYINT(1)   NOT NULL DEFAULT 1,
   can_edit_links   TINYINT(1)   NOT NULL DEFAULT 1,
   can_delete_links TINYINT(1)   NOT NULL DEFAULT 1,
+  hide_default_nav TINYINT(1)   NOT NULL DEFAULT 0,
+  can_customize   TINYINT(1)   DEFAULT NULL,
   password_hash    VARCHAR(255) NOT NULL,
   created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -98,6 +101,7 @@ CREATE TABLE IF NOT EXISTS settings (
 
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('leaderboard_visibility', 'public');
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('registration_enabled', 'true');
+INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('user_customization_enabled', 'true');
 
 -- ── 验证码表 ────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS verification_codes (

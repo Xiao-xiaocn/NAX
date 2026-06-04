@@ -1,18 +1,28 @@
 <script setup>
-import { ref, inject } from 'vue'
+import { ref, inject, computed } from 'vue'
 import { X, Pencil, Trash2 } from '@lucide/vue'
 import { useSidebar } from '../composables/useSidebar'
 import { useEditMode } from '../composables/useEditMode'
+import { useNavData } from '../composables/useNavData'
 import IconRenderer from './admin/IconRenderer.vue'
 
 const { showLeftSidebar, closeLeft } = useSidebar()
 const { categories } = inject('navLinks')
 const auth = inject('auth', null)
 const { editMode } = useEditMode()
+const { customizationEnabled } = useNavData()
 
 const activeCategoryId = ref('')
 
 const currentUserId = auth?.currentUserId?.value || null
+
+// Can user customize? Per-user override > global setting
+const canUserCustomize = computed(() => {
+  const override = auth?.canCustomize?.value
+  if (override === 1) return true
+  if (override === 0) return false
+  return customizationEnabled.value
+})
 
 function isCategoryOwner(cat) {
   if (!currentUserId) return false
@@ -121,7 +131,7 @@ function scrollTo(categoryId) {
         <!-- Label -->
         <span class="flex-1 text-left truncate">{{ cat.label }}</span>
         <!-- Edit mode buttons -->
-        <span v-if="editMode && isCategoryOwner(cat)" class="flex items-center gap-0.5 shrink-0" @click.stop>
+        <span v-if="editMode && canUserCustomize && isCategoryOwner(cat)" class="flex items-center gap-0.5 shrink-0" @click.stop>
           <button
             @click.stop="$emit('editCategory', cat)"
             class="p-1 rounded hover:opacity-70"

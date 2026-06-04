@@ -26,6 +26,9 @@ function saveSession(user, token) {
       email: user.email,
       token,
       is_admin: user.is_admin || false,
+      is_super_admin: user.is_super_admin || false,
+      hide_default_nav: user.hide_default_nav || false,
+      can_customize: user.can_customize ?? null,
       expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
     }),
   )
@@ -61,6 +64,9 @@ const stored = loadSession()
 const hasSession = !!(stored && stored.token && Date.now() < stored.expiresAt)
 const currentUser = ref(hasSession ? stored.username : '')
 const isAdmin = ref(hasSession ? stored.is_admin : false)
+const isSuperAdmin = ref(hasSession ? stored.is_super_admin : false)
+const hideDefaultNav = ref(hasSession ? stored.hide_default_nav : false)
+const canCustomize = ref(hasSession ? stored.can_customize ?? null : null)
 const isLoggedIn = ref(hasSession)
 const showModal = ref(false)
 const loginTab = ref('login') // 'login' | 'register' | 'forgot'
@@ -93,6 +99,9 @@ export function useAuth() {
 
     currentUser.value = data.user.username
     isAdmin.value = data.user.is_admin || false
+    isSuperAdmin.value = data.user.is_super_admin || false
+    hideDefaultNav.value = data.user.hide_default_nav || false
+    canCustomize.value = data.user.can_customize ?? null
     isLoggedIn.value = true
     saveSession(data.user, data.token)
     return data.user
@@ -109,6 +118,9 @@ export function useAuth() {
 
     currentUser.value = data.user.username
     isAdmin.value = data.user.is_admin || false
+    isSuperAdmin.value = data.user.is_super_admin || false
+    hideDefaultNav.value = data.user.hide_default_nav || false
+    canCustomize.value = data.user.can_customize ?? null
     isLoggedIn.value = true
     saveSession(data.user, data.token)
     pendingCodeEmail.value = ''
@@ -173,6 +185,9 @@ export function useAuth() {
           clearSession()
           currentUser.value = ''
           isAdmin.value = false
+          isSuperAdmin.value = false
+          hideDefaultNav.value = false
+          canCustomize.value = null
           isLoggedIn.value = false
           return null
         }
@@ -182,9 +197,12 @@ export function useAuth() {
       const data = await res.json()
       currentUser.value = data.user.username
       isAdmin.value = data.user.is_admin || false
+      isSuperAdmin.value = data.user.is_super_admin || false
+      hideDefaultNav.value = data.user.hide_default_nav || false
+      canCustomize.value = data.user.can_customize ?? null
       isLoggedIn.value = true
-      // Update session with latest is_admin (re-use existing token)
-      saveSession({ ...data.user, is_admin: data.user.is_admin }, s.token)
+      // Update session with latest fields (re-use existing token)
+      saveSession(data.user, s.token)
       return data.user
     } catch {
       // Server unreachable — keep local session as fallback
@@ -207,9 +225,52 @@ export function useAuth() {
 
     currentUser.value = ''
     isAdmin.value = false
+    isSuperAdmin.value = false
+    hideDefaultNav.value = false
+    canCustomize.value = null
     isLoggedIn.value = false
     clearSession()
     showModal.value = false
+  }
+
+  /**
+   * Update user preferences (hide_default_nav, etc.)
+   */
+  async function updatePreferences(prefs) {
+    const s = loadSession()
+    if (!s?.token) return
+
+    try {
+      const res = await fetch(`${API_BASE}/me/preferences`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${s.token}`,
+        },
+        body: JSON.stringify(prefs),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || '保存失败')
+
+      // Update local refs
+      if (data.preferences) {
+        hideDefaultNav.value = data.preferences.hide_default_nav || false
+        canCustomize.value = data.preferences.can_customize ?? null
+      }
+
+      // Update session
+      const session = loadSession()
+      if (session) {
+        session.hide_default_nav = hideDefaultNav.value
+        session.can_customize = canCustomize.value
+        saveSession(session, session.token)
+      }
+
+      return data
+    } catch (err) {
+      console.error('[useAuth/updatePreferences]', err)
+      throw err
+    }
   }
 
   function getPendingCodeEmail() {
@@ -219,6 +280,9 @@ export function useAuth() {
   return {
     currentUser,
     isAdmin,
+    isSuperAdmin,
+    hideDefaultNav,
+    canCustomize,
     isLoggedIn,
     currentUserId,
     showModal,
@@ -231,6 +295,7 @@ export function useAuth() {
     sendVerificationCode,
     sendResetCode,
     verifySession,
+    updatePreferences,
     logout,
     getPendingCodeEmail,
   }

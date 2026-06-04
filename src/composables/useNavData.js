@@ -11,6 +11,7 @@ const categories = ref([...fallbackCategories])
 const loading = ref(false)
 const loaded = ref(false)
 const error = ref('')
+const customizationEnabled = ref(true)  // will be set from API response
 
 /**
  * Fetch nav data from API. Falls back to static data on failure.
@@ -21,7 +22,7 @@ async function fetchNavData() {
   error.value = ''
 
   try {
-    const res = await fetch(`${API_BASE}/data`)
+    const res = await fetch(`${API_BASE}/data`, { headers: getAuthHeaders() })
     if (!res.ok) throw new Error(`API returned ${res.status}`)
     const data = await res.json()
 
@@ -32,6 +33,7 @@ async function fetchNavData() {
       category: l.category_id || l.category,
       clicks: l.click_count,
     }))
+    customizationEnabled.value = data.customizationEnabled !== false
     loaded.value = true
   } catch (err) {
     console.warn('[useNavData] API unavailable, using fallback data:', err.message)
@@ -193,6 +195,7 @@ export function useNavData() {
     loading,
     loaded,
     error,
+    customizationEnabled,
     fetchNavData,
     // Admin mutations
     createCategory,

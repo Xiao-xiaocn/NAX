@@ -53,6 +53,46 @@ export function requireAuth(req, res, next) {
   next()
 }
 
+// ── Middleware: require super admin ────────────────
+// Independently verifies auth + super admin status (does not rely on requireAdmin having run first)
+
+export async function requireSuperAdmin(req, res, next) {
+  try {
+    // 1. Check Authorization header independently
+    const authHeader = req.headers.authorization
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ error: '未登录' })
+    }
+
+    const user = getUserByToken(authHeader.slice(7))
+    if (!user) {
+      return res.status(401).json({ error: '登录已过期，请重新登录' })
+    }
+
+    // 2. Query DB for both is_admin and is_super_admin
+    const [rows] = await pool.query(
+      'SELECT is_admin, is_super_admin FROM users WHERE id = ?',
+      [user.id],
+    )
+    if (rows.length === 0) {
+      return res.status(401).json({ error: '用户不存在' })
+    }
+    if (!rows[0].is_admin) {
+      return res.status(403).json({ error: '无权访问，需要管理员权限' })
+    }
+    if (!rows[0].is_super_admin) {
+      return res.status(403).json({ error: '无权访问，需要超级管理员权限' })
+    }
+
+    // 3. Merge full user data
+    req.user = { ...user, is_admin: true, is_super_admin: true }
+    next()
+  } catch (err) {
+    console.error('[auth/requireSuperAdmin]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+}
+
 // ── Middleware: optional auth (no rejection) ────────
 
 export function optionalAuth(req, _res, next) {

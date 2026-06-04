@@ -82,7 +82,7 @@ router.get('/stats', async (req, res) => {
 router.get('/settings/public', async (_req, res) => {
   try {
     const [rows] = await pool.query(
-      "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('leaderboard_visibility', 'registration_enabled')"
+      "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('leaderboard_visibility', 'registration_enabled', 'user_customization_enabled')"
     )
     const settings = {}
     for (const r of rows) {
@@ -91,6 +91,7 @@ router.get('/settings/public', async (_req, res) => {
     res.json({
       leaderboard_visibility: settings.leaderboard_visibility || 'public',
       registration_enabled: settings.registration_enabled !== 'false',
+      user_customization_enabled: settings.user_customization_enabled !== 'false',
     })
   } catch (err) {
     console.error('[clicks/settings/public]', err)

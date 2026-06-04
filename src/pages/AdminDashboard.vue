@@ -1,18 +1,31 @@
 <script setup>
-import { ref, onMounted, computed, inject } from 'vue'
+import { ref, reactive, onMounted, computed, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  ArrowLeft, Users, MousePointerClick, Globe, TrendingUp,
+  ArrowLeft, ArrowDown, Users, MousePointerClick, Globe, TrendingUp,
   Trash2, Shield, Crown, BarChart3, Calendar,
   RefreshCw, Search, Loader2, AlertTriangle, Layout,
   Save, EyeOff, Globe2, Lock, Settings,
-  Mail, Server, UserPlus, UserX,
+  Mail, Server, UserPlus, UserX, UserCog,
 } from '@lucide/vue'
 import NavEditorTab from '../components/admin/NavEditorTab.vue'
 import PermissionsTab from '../components/admin/PermissionsTab.vue'
 
 const router = useRouter()
 const auth = inject('auth', null)
+const isSuperAdmin = computed(() => auth?.isSuperAdmin?.value ?? false)
+
+const tabs = computed(() => {
+  const all = [
+    { id: 'overview', label: '概览', icon: BarChart3 },
+    { id: 'nav', label: '导航编辑', icon: Layout },
+    { id: 'users', label: '用户', icon: Users, superOnly: true },
+    { id: 'permissions', label: '权限', icon: Shield },
+    { id: 'clicks', label: '点击记录', icon: MousePointerClick },
+    { id: 'settings', label: '站点设置', icon: Settings, superOnly: true },
+  ]
+  return isSuperAdmin.value ? all : all.filter(t => !t.superOnly)
+})
 
 // ── State ──────────────────────────────────────
 const analytics = ref(null)
@@ -25,8 +38,13 @@ const enrichLoading = ref(false)
 const enrichMessage = ref('')
 const userSearch = ref('')
 const clickLinkFilter = ref('')
+const showCreateUser = ref(false)
+const newUser = reactive({ username: '', email: '', password: '', is_admin: false })
+const creatingUser = ref(false)
+const createUserToast = ref('')
 const leaderboardVisibility = ref('public')
 const registrationEnabled = ref(true)
+const userCustomizationEnabled = ref(true)
 const smtpHost = ref('')
 const smtpPort = ref('587')
 const smtpSecure = ref(false)
@@ -101,6 +119,7 @@ async function fetchAll() {
       const s = sData.settings || {}
       leaderboardVisibility.value = s.leaderboard_visibility || 'public'
       registrationEnabled.value = s.registration_enabled !== 'false'
+      userCustomizationEnabled.value = s.user_customization_enabled !== 'false'
       smtpHost.value = s.smtp_host || ''
       smtpPort.value = s.smtp_port || '587'
       smtpSecure.value = s.smtp_secure === 'true'
@@ -150,6 +169,7 @@ async function saveAllSettings() {
       body: JSON.stringify({
         leaderboard_visibility: leaderboardVisibility.value,
         registration_enabled: registrationEnabled.value,
+        user_customization_enabled: userCustomizationEnabled.value,
         smtp_host: smtpHost.value,
         smtp_port: smtpPort.value,
         smtp_secure: smtpSecure.value,
@@ -205,6 +225,69 @@ async function promoteUser(id) {
     if (user) user.is_admin = 1
   } catch (err) {
     alert('操作失败: ' + err.message)
+  }
+}
+
+async function demoteUser(id, username) {
+  if (!confirm(`确认将 "${username}" 降级为普通用户？`)) return
+  try {
+    const token = localStorage.getItem('nax-session')
+    const s = token ? JSON.parse(token) : null
+    const res = await fetch(`/api/admin/users/${id}/demote`, {
+      method: 'POST',
+      headers: s?.token ? { Authorization: `Bearer ${s.token}` } : {},
+    })
+    if (!res.ok) {
+      const data = await res.json()
+      alert(data.error || '降级失败')
+      return
+    }
+    const user = users.value.find((u) => u.id === id)
+    if (user) user.is_admin = 0
+  } catch (err) {
+    alert('降级失败: ' + err.message)
+  }
+}
+
+function resetNewUser() {
+  newUser.username = ''
+  newUser.email = ''
+  newUser.password = ''
+  newUser.is_admin = false
+}
+
+async function createUser() {
+  creatingUser.value = true
+  createUserToast.value = ''
+  try {
+    const token = localStorage.getItem('nax-session')
+    const s = token ? JSON.parse(token) : null
+    const res = await fetch('/api/admin/users', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(s?.token ? { Authorization: `Bearer ${s.token}` } : {}),
+      },
+      body: JSON.stringify({
+        username: newUser.username,
+        email: newUser.email,
+        password: newUser.password,
+        is_admin: newUser.is_admin,
+      }),
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      createUserToast.value = data.error || '创建失败'
+      return
+    }
+    createUserToast.value = `用户 "${data.user.username}" 创建成功`
+    resetNewUser()
+    showCreateUser.value = false
+    await fetchAll()
+  } catch (err) {
+    createUserToast.value = '创建失败: ' + err.message
+  } finally {
+    creatingUser.value = false
   }
 }
 
@@ -313,14 +396,7 @@ onMounted(fetchAll)
       <!-- ── Tab Navigation ── -->
       <div class="flex items-center gap-1 p-1 rounded-xl w-fit" :style="{ backgroundColor: 'var(--bg-badge)' }">
         <button
-          v-for="tab in [
-            { id: 'overview', label: '概览', icon: BarChart3 },
-            { id: 'nav', label: '导航编辑', icon: Layout },
-            { id: 'users', label: '用户', icon: Users },
-            { id: 'permissions', label: '权限', icon: Shield },
-            { id: 'clicks', label: '点击记录', icon: MousePointerClick },
-            { id: 'settings', label: '站点设置', icon: Settings },
-          ]"
+          v-for="tab in tabs"
           :key="tab.id"
           @click="activeTab = tab.id"
           class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer"
@@ -448,12 +524,76 @@ onMounted(fetchAll)
           </h2>
         </div>
 
-        <div class="flex items-center gap-2 px-3 py-2 rounded-lg border w-full max-w-sm mb-3"
-          :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }">
-          <Search :size="13" :stroke-width="1.5" :color="'var(--text-muted)'" />
-          <input v-model="userSearch" type="text" placeholder="搜索用户名或邮箱..."
-            class="flex-1 bg-transparent outline-none text-xs"
-            :style="{ color: 'var(--text-primary)' }" />
+        <div class="flex items-center gap-3 mb-3 flex-wrap">
+          <div class="flex items-center gap-2 px-3 py-2 rounded-lg border"
+            :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }">
+            <Search :size="13" :stroke-width="1.5" :color="'var(--text-muted)'" />
+            <input v-model="userSearch" type="text" placeholder="搜索用户名或邮箱..."
+              class="flex-1 bg-transparent outline-none text-xs"
+              :style="{ color: 'var(--text-primary)' }" />
+          </div>
+          <button
+            v-if="isSuperAdmin"
+            @click="showCreateUser = !showCreateUser"
+            class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200"
+            :style="{
+              backgroundColor: showCreateUser ? 'var(--accent-soft)' : 'var(--btn-secondary-bg)',
+              color: showCreateUser ? 'var(--accent)' : 'var(--btn-secondary-text)',
+            }"
+          >
+            <UserPlus :size="12" :stroke-width="2" />
+            创建用户
+          </button>
+        </div>
+
+        <!-- Create user form -->
+        <div
+          v-if="showCreateUser"
+          class="p-5 rounded-[var(--radius-lg)] border space-y-4 mb-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }"
+        >
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">新建用户</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">用户名</label>
+              <input v-model="newUser.username" type="text" placeholder="2-50位字符" :disabled="creatingUser"
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">邮箱</label>
+              <input v-model="newUser.email" type="email" placeholder="user@example.com" :disabled="creatingUser"
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">密码</label>
+              <input v-model="newUser.password" type="password" placeholder="至少6位密码" :disabled="creatingUser"
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+            </div>
+            <div class="flex items-end pb-2">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input v-model="newUser.is_admin" type="checkbox" class="accent-current" :disabled="creatingUser" />
+                <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">设为管理员</span>
+              </label>
+            </div>
+          </div>
+          <div class="flex items-center gap-3">
+            <button @click="createUser" :disabled="creatingUser"
+              class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
+              :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }">
+              <Loader2 v-if="creatingUser" :size="12" :stroke-width="2" class="animate-spin" />
+              <UserPlus v-else :size="12" :stroke-width="2" />
+              {{ creatingUser ? '创建中...' : '创建用户' }}
+            </button>
+            <button @click="showCreateUser = false; resetNewUser()" :disabled="creatingUser"
+              class="px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200 disabled:opacity-50"
+              :style="{ backgroundColor: 'transparent', color: 'var(--text-muted)' }">
+              取消
+            </button>
+            <span v-if="createUserToast" class="text-[11px] font-semibold ml-2" :style="{ color: createUserToast.includes('失败') ? '#EF4444' : '#22C55E' }">{{ createUserToast }}</span>
+          </div>
         </div>
 
         <div class="overflow-x-auto rounded-[var(--radius-lg)] border" :style="{ borderColor: 'var(--border-card)' }">
@@ -475,24 +615,34 @@ onMounted(fetchAll)
                 <td class="px-4 py-3 hidden sm:table-cell" :style="{ color: 'var(--text-secondary)' }">{{ user.email }}</td>
                 <td class="px-4 py-3 hidden md:table-cell">
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold"
-                    :style="{ backgroundColor: user.is_admin ? 'var(--accent-soft)' : 'var(--bg-badge)', color: user.is_admin ? 'var(--accent)' : 'var(--text-muted)' }">
+                    :style="{
+                      backgroundColor: user.is_super_admin ? 'rgba(234,179,8,0.12)' : user.is_admin ? 'var(--accent-soft)' : 'var(--bg-badge)',
+                      color: user.is_super_admin ? '#EAB308' : user.is_admin ? 'var(--accent)' : 'var(--text-muted)',
+                    }">
                     <Crown v-if="user.is_admin" :size="10" :stroke-width="2" />
-                    {{ user.is_admin ? '管理员' : '用户' }}
+                    {{ user.is_super_admin ? '超级管理员' : user.is_admin ? '管理员' : '用户' }}
                   </span>
                 </td>
                 <td class="px-4 py-3 hidden md:table-cell" :style="{ color: 'var(--text-muted)' }">{{ formatDate(user.created_at) }}</td>
                 <td class="px-4 py-3 text-right">
                   <div class="flex items-center justify-end gap-1">
-                    <button v-if="!user.is_admin" @click="promoteUser(user.id)"
-                      class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
-                      :style="{ color: 'var(--accent)' }" :title="`提升 ${user.username} 为管理员`">
-                      <Shield :size="14" :stroke-width="1.5" />
-                    </button>
-                    <button @click="deleteUser(user.id, user.username)"
-                      class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
-                      :style="{ color: '#EF4444' }" :title="`删除 ${user.username}`">
-                      <Trash2 :size="14" :stroke-width="1.5" />
-                    </button>
+                    <template v-if="isSuperAdmin">
+                      <button v-if="!user.is_admin" @click="promoteUser(user.id)"
+                        class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
+                        :style="{ color: 'var(--accent)' }" :title="`提升 ${user.username} 为管理员`">
+                        <Shield :size="14" :stroke-width="1.5" />
+                      </button>
+                      <button v-if="user.is_admin && !user.is_super_admin" @click="demoteUser(user.id, user.username)"
+                        class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
+                        :style="{ color: '#F59E0B' }" :title="`降级 ${user.username} 为普通用户`">
+                        <ArrowDown :size="14" :stroke-width="1.5" />
+                      </button>
+                      <button @click="deleteUser(user.id, user.username)"
+                        class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
+                        :style="{ color: '#EF4444' }" :title="`删除 ${user.username}`">
+                        <Trash2 :size="14" :stroke-width="1.5" />
+                      </button>
+                    </template>
                   </div>
                 </td>
               </tr>
@@ -616,6 +766,23 @@ onMounted(fetchAll)
             <label class="flex items-center gap-2 cursor-pointer">
               <input v-model="registrationEnabled" :value="false" type="radio" class="accent-current" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserX :size="13" :stroke-width="1.5" /> 关闭注册</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- User Customization Toggle -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🎨 用户自定义</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制普通用户是否可以在主页创建、编辑、删除自己的导航分类和链接。关闭后所有用户只能看到默认导航。可在「权限」中为特定用户开启例外。</p>
+          <div class="flex items-center gap-3 flex-wrap">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="userCustomizationEnabled" :value="true" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserCog :size="13" :stroke-width="1.5" /> 允许自定义</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="userCustomizationEnabled" :value="false" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 关闭自定义</span>
             </label>
           </div>
         </div>

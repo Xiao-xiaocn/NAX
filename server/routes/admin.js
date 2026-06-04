@@ -1,9 +1,18 @@
 import { Router } from 'express'
+import crypto from 'crypto'
 import pool from '../db.js'
-import { requireAdmin } from '../middleware/auth.js'
+import { requireAdmin, requireSuperAdmin } from '../middleware/auth.js'
 import { resolveAndPersistCountry, resolveCountry } from '../services/geoip.js'
 
 const router = Router()
+
+// ── Helpers ───────────────────────────────────────
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex')
+  const hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex')
+  return `${salt}:${hash}`
+}
 
 // All admin routes require admin authentication
 router.use(requireAdmin)
@@ -13,7 +22,7 @@ router.use(requireAdmin)
 router.get('/users', async (req, res) => {
   try {
     const [users] = await pool.query(
-      'SELECT id, username, email, is_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links, created_at, updated_at FROM users ORDER BY created_at DESC',
+      'SELECT id, username, email, is_admin, is_super_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links, hide_default_nav, can_customize, created_at, updated_at FROM users ORDER BY created_at DESC',
     )
     res.json({ users })
   } catch (err) {
@@ -22,9 +31,81 @@ router.get('/users', async (req, res) => {
   }
 })
 
+// ── POST /api/admin/users ──────────────────────────
+
+router.post('/users', requireSuperAdmin, async (req, res) => {
+  try {
+    const { username, email, password, is_admin, is_super_admin } = req.body
+
+    // Protect super admin uniqueness
+    if (is_super_admin) {
+      const [existing] = await pool.query(
+        'SELECT id, username FROM users WHERE is_super_admin = 1'
+      )
+      if (existing.length > 0) {
+        return res.status(400).json({
+          error: `超级管理员已存在 (${existing[0].username})，不能创建第二个超管`,
+        })
+      }
+    }
+
+    // Validate required fields
+    if (!username || !email || !password) {
+      return res.status(400).json({ error: '用户名、邮箱和密码为必填项' })
+    }
+
+    const uname = username.trim()
+    const umail = email.trim().toLowerCase()
+
+    if (uname.length < 2 || uname.length > 50) {
+      return res.status(400).json({ error: '用户名需在2-50个字符之间' })
+    }
+    if (!/^[a-zA-Z0-9_一-鿿]+$/.test(uname)) {
+      return res.status(400).json({ error: '用户名只能包含中英文、数字和下划线' })
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(umail)) {
+      return res.status(400).json({ error: '邮箱格式不正确' })
+    }
+    if (password.length < 6 || password.length > 64) {
+      return res.status(400).json({ error: '密码长度需在6-64位之间' })
+    }
+
+    // Check uniqueness
+    const [existing] = await pool.query(
+      'SELECT id FROM users WHERE username = ? OR email = ?',
+      [uname, umail],
+    )
+    if (existing.length > 0) {
+      return res.status(400).json({ error: '用户名或邮箱已被使用' })
+    }
+
+    // Create user
+    const passwordHash = hashPassword(password)
+    const adminFlag = is_admin ? 1 : 0
+    const superFlag = is_super_admin ? 1 : 0
+    const [result] = await pool.query(
+      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin) VALUES (?, ?, ?, ?, ?)`,
+      [uname, umail, passwordHash, adminFlag, superFlag],
+    )
+
+    const user = {
+      id: result.insertId,
+      username: uname,
+      email: umail,
+      is_admin: adminFlag,
+      is_super_admin: superFlag,
+    }
+
+    res.status(201).json({ message: '用户创建成功', user })
+  } catch (err) {
+    console.error('[admin/users/create]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
 // ── DELETE /api/admin/users/:id ───────────────────
 
-router.delete('/users/:id', async (req, res) => {
+router.delete('/users/:id', requireSuperAdmin, async (req, res) => {
   try {
     const { id } = req.params
 
@@ -47,7 +128,7 @@ router.delete('/users/:id', async (req, res) => {
 
 // ── POST /api/admin/users/:id/promote ─────────────
 
-router.post('/users/:id/promote', async (req, res) => {
+router.post('/users/:id/promote', requireSuperAdmin, async (req, res) => {
   try {
     const { id } = req.params
 
@@ -62,6 +143,44 @@ router.post('/users/:id/promote', async (req, res) => {
     res.json({ message: '已提升为管理员' })
   } catch (err) {
     console.error('[admin/users/promote]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── POST /api/admin/users/:id/demote ──────────────
+
+router.post('/users/:id/demote', requireSuperAdmin, async (req, res) => {
+  try {
+    const { id } = req.params
+
+    // Prevent demoting yourself
+    if (req.user && String(req.user.id) === String(id)) {
+      return res.status(400).json({ error: '不能降级自己的账户' })
+    }
+
+    // Prevent demoting super admin
+    const [target] = await pool.query(
+      'SELECT is_super_admin, username FROM users WHERE id = ?',
+      [id],
+    )
+    if (target.length === 0) {
+      return res.status(404).json({ error: '用户不存在' })
+    }
+    if (target[0].is_super_admin) {
+      return res.status(400).json({ error: '不能降级超级管理员' })
+    }
+
+    const [result] = await pool.query(
+      'UPDATE users SET is_admin = 0 WHERE id = ? AND is_super_admin = 0',
+      [id],
+    )
+    if (result.affectedRows === 0) {
+      return res.status(400).json({ error: '操作失败，用户可能不存在或是超级管理员' })
+    }
+
+    res.json({ message: `已降级用户 "${target[0].username}" 为普通用户` })
+  } catch (err) {
+    console.error('[admin/users/demote]', err)
     res.status(500).json({ error: '服务器内部错误' })
   }
 })
@@ -249,7 +368,7 @@ router.get('/users/:id/permissions', async (req, res) => {
   try {
     const { id } = req.params
     const [rows] = await pool.query(
-      'SELECT id, username, email, is_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links FROM users WHERE id = ?',
+      'SELECT id, username, email, is_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links, can_customize FROM users WHERE id = ?',
       [id],
     )
     if (rows.length === 0) {
@@ -266,7 +385,7 @@ router.get('/users/:id/permissions', async (req, res) => {
 router.put('/users/:id/permissions', async (req, res) => {
   try {
     const { id } = req.params
-    const { max_categories, max_links, can_create_links, can_edit_links, can_delete_links } = req.body
+    const { max_categories, max_links, can_create_links, can_edit_links, can_delete_links, can_customize } = req.body
 
     const [exists] = await pool.query('SELECT id FROM users WHERE id = ?', [id])
     if (exists.length === 0) {
@@ -280,6 +399,11 @@ router.put('/users/:id/permissions', async (req, res) => {
     if (can_create_links !== undefined) { updates.push('can_create_links = ?'); params.push(can_create_links ? 1 : 0) }
     if (can_edit_links !== undefined) { updates.push('can_edit_links = ?'); params.push(can_edit_links ? 1 : 0) }
     if (can_delete_links !== undefined) { updates.push('can_delete_links = ?'); params.push(can_delete_links ? 1 : 0) }
+    if (can_customize !== undefined) {
+      // Accept null, 0, or 1 — null means "follow global"
+      updates.push('can_customize = ?')
+      params.push(can_customize === null || can_customize === undefined ? null : (can_customize ? 1 : 0))
+    }
 
     if (updates.length === 0) {
       return res.status(400).json({ error: '无更新字段' })
@@ -289,7 +413,7 @@ router.put('/users/:id/permissions', async (req, res) => {
     await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params)
 
     const [rows] = await pool.query(
-      'SELECT id, username, email, is_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links FROM users WHERE id = ?',
+      'SELECT id, username, email, is_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links, can_customize FROM users WHERE id = ?',
       [id],
     )
     res.json({ user: rows[0], message: '权限已更新' })
@@ -412,11 +536,12 @@ router.get('/settings', async (_req, res) => {
   }
 })
 
-router.put('/settings', async (req, res) => {
+router.put('/settings', requireSuperAdmin, async (req, res) => {
   try {
     const {
       leaderboard_visibility,
       registration_enabled,
+      user_customization_enabled,
       smtp_host, smtp_port, smtp_secure, smtp_user, smtp_pass, smtp_from,
     } = req.body
 
@@ -431,6 +556,10 @@ router.put('/settings', async (req, res) => {
 
     if (registration_enabled !== undefined) {
       updates.push(['registration_enabled', registration_enabled ? 'true' : 'false'])
+    }
+
+    if (user_customization_enabled !== undefined) {
+      updates.push(['user_customization_enabled', user_customization_enabled ? 'true' : 'false'])
     }
 
     // SMTP settings (store as-is, mailer reads from DB)

@@ -28,6 +28,7 @@ const perms = ref({
   can_create_links: true,
   can_edit_links: true,
   can_delete_links: true,
+  can_customize: null, // null = follow global, 0 = never, 1 = always
 })
 
 const selectedUser = computed(() =>
@@ -66,6 +67,7 @@ watch(selectedUserId, async (id) => {
         can_create_links: !!data.user.can_create_links,
         can_edit_links: !!data.user.can_edit_links,
         can_delete_links: !!data.user.can_delete_links,
+        can_customize: data.user.can_customize !== undefined ? data.user.can_customize : null,
       }
     }
   } catch (err) {
@@ -251,6 +253,29 @@ fetchUsers()
             <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许删除链接</span>
           </label>
         </div>
+      </div>
+
+      <!-- Customization override -->
+      <div class="space-y-2">
+        <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+          自定义权限例外
+        </label>
+        <select
+          v-model="perms.can_customize"
+          class="w-full px-3 py-2.5 rounded-lg border text-xs font-semibold outline-none cursor-pointer transition-all duration-200"
+          :style="{
+            backgroundColor: 'var(--bg-input)',
+            borderColor: 'var(--border-input)',
+            color: 'var(--text-primary)',
+          }"
+        >
+          <option :value="null">跟随全局设置</option>
+          <option :value="1">始终允许自定义</option>
+          <option :value="0">始终禁止自定义</option>
+        </select>
+        <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
+          设置例外后，该用户不受全局「用户自定义」开关控制
+        </p>
       </div>
 
       <!-- Save -->

@@ -13,10 +13,31 @@ const CACHE_TTL = 24 * 60 * 60 * 1000 // 24 hours
  * Returns the image directly with appropriate Content-Type.
  * Results are cached in memory for 24 hours.
  */
+// Validate domain: must be a real domain name, not an IP or localhost
+function validateDomain(domain) {
+  // Block IP addresses (IPv4 and IPv6, with or without brackets)
+  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(domain)) return false
+  if (/^\[?[0-9a-f:]+\]?$/i.test(domain)) return false
+  // Block localhost variants
+  if (/^localhost\.?/i.test(domain)) return false
+  // Block port suffixes (e.g. example.com:8080)
+  if (domain.includes(':')) return false
+  // Block internal/special-use TLDs
+  if (/\.(local|internal|test|example|invalid|localhost)$/i.test(domain)) return false
+  // Block URLs and paths
+  if (domain.includes('/') || domain.includes('\\')) return false
+  // Must look like a valid domain (at least one dot, valid chars)
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(domain)) return false
+  return true
+}
+
 router.get('/:domain', async (req, res) => {
   const domain = req.params.domain?.trim()
   if (!domain) {
     return res.status(400).json({ error: 'Domain is required' })
+  }
+  if (!validateDomain(domain)) {
+    return res.status(400).json({ error: 'Invalid domain' })
   }
 
   // Check cache

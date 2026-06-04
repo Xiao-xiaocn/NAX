@@ -1,5 +1,5 @@
 <script setup>
-import { inject, ref } from 'vue'
+import { inject, ref, computed } from 'vue'
 import {
   Search, Pencil, Trash2, Plus,
 } from '@lucide/vue'
@@ -13,8 +13,16 @@ import LinkFormModal from './admin/LinkFormModal.vue'
 const { groupedFilteredLinks, isEmpty, query, isSearching } = inject('search')
 const auth = inject('auth', null)
 const { editMode } = useEditMode()
-const { navLinks, categories, deleteMyCategory, deleteMyLink, createMyCategory,
+const { navLinks, categories, customizationEnabled, deleteMyCategory, deleteMyLink, createMyCategory,
   updateMyCategory, createMyLink, updateMyLink } = useNavData()
+
+// Can user customize? Per-user override > global setting
+const canUserCustomize = computed(() => {
+  const override = auth?.canCustomize?.value
+  if (override === 1) return true
+  if (override === 0) return false
+  return customizationEnabled.value
+})
 
 // ── Category edit modals ──
 const editingCategory = ref(null)
@@ -114,7 +122,7 @@ const addLinkCategory = ref(null)
   <div class="space-y-10">
     <!-- Edit mode banner -->
     <div
-      v-if="editMode"
+      v-if="editMode && canUserCustomize"
       class="flex items-center justify-between px-4 py-3 rounded-[var(--radius-lg)] border"
       :style="{
         backgroundColor: 'var(--accent-soft)',
@@ -185,7 +193,7 @@ const addLinkCategory = ref(null)
           </span>
 
           <!-- Edit mode: category edit/delete buttons -->
-          <template v-if="editMode && isCategoryOwner(group)">
+          <template v-if="editMode && canUserCustomize && isCategoryOwner(group)">
             <button
               @click="openEditCategory(group)"
               class="p-1 rounded hover:opacity-70 transition-opacity"
@@ -206,7 +214,7 @@ const addLinkCategory = ref(null)
 
           <!-- Edit mode: add link to this category -->
           <button
-            v-if="editMode"
+            v-if="editMode && canUserCustomize"
             @click="addLinkCategory = group; openNewLink()"
             class="flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer hover:opacity-75 transition-opacity"
             :style="{ backgroundColor: 'var(--bg-badge)', color: 'var(--text-muted)' }"

@@ -8,12 +8,12 @@ import {
 
 const auth = inject('auth')
 const {
-  showModal, closeLogin, login, register, resetPassword,
-  sendVerificationCode, sendResetCode, currentUser, loginTab,
+  closeLogin, login, register, resetPassword,
+  sendVerificationCode, sendResetCode,
 } = auth
 
 // ── Tab state ──────────────────────────────────
-const activeTab = ref(loginTab.value) // 'login' | 'register' | 'forgot'
+const activeTab = ref(auth.loginTab.value) // 'login' | 'register' | 'forgot'
 const registrationEnabled = ref(true)
 
 // ── Shared state ───────────────────────────────
@@ -94,7 +94,7 @@ async function handleLogin() {
     await new Promise((r) => setTimeout(r, 600)) // slight delay for UX
     await login(loginForm.identifier, loginForm.password)
     formState.value = 'success'
-    successMsg.value = `欢迎回来，${currentUser.value}`
+    successMsg.value = `欢迎回来，${auth.currentUser.value}`
     // Auto close after success
     setTimeout(() => {
       handleClose()
@@ -161,7 +161,7 @@ async function handleRegister() {
       code: registerForm.code,
     })
     formState.value = 'success'
-    successMsg.value = `注册成功，欢迎 ${currentUser.value}`
+    successMsg.value = `注册成功，欢迎 ${auth.currentUser.value}`
     setTimeout(() => {
       handleClose()
     }, 1200)
@@ -280,10 +280,10 @@ async function checkRegistrationStatus() {
   }
 }
 
-watch(showModal, (val) => {
+watch(() => auth.showModal.value, async (val) => {
   if (val) {
-    activeTab.value = loginTab.value
-    checkRegistrationStatus()
+    activeTab.value = auth.loginTab.value
+    await checkRegistrationStatus()
     // If registration is disabled and user was on register tab, switch to login
     if (!registrationEnabled.value && activeTab.value === 'register') {
       activeTab.value = 'login'
@@ -300,7 +300,7 @@ watch(activeTab, () => {
 
 // Keyboard: Escape to close
 function onKeydown(e) {
-  if (e.key === 'Escape' && showModal.value) {
+  if (e.key === 'Escape' && auth.showModal.value) {
     handleClose()
   }
 }
@@ -327,7 +327,7 @@ const codeCooldownText = computed(() =>
   <Teleport to="body">
     <Transition name="modal">
       <div
-        v-if="showModal"
+        v-if="auth.showModal.value"
         class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
         @click.self="handleClose"
       >

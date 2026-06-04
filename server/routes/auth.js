@@ -2,7 +2,7 @@ import { Router } from 'express'
 import crypto from 'crypto'
 import pool from '../db.js'
 import { sendVerificationEmail } from '../mailer.js'
-import { setToken, getUserByToken, removeToken } from '../middleware/auth.js'
+import { setToken, getUserByToken, removeToken, requireAuth } from '../middleware/auth.js'
 
 const router = Router()
 
@@ -94,17 +94,21 @@ router.post('/register', async (req, res) => {
     // Create user
     const passwordHash = hashPassword(password)
     const [result] = await pool.query(
-      `INSERT INTO users (username, email, password_hash, is_admin) VALUES (?, ?, ?, ?)`,
-      [uname, umail, passwordHash, isFirstUser ? 1 : 0],
+      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin) VALUES (?, ?, ?, ?, ?)`,
+      [uname, umail, passwordHash, isFirstUser ? 1 : 0, isFirstUser ? 1 : 0],
     )
 
-    const user = { id: result.insertId, username: uname, email: umail, is_admin: isFirstUser }
+    const user = {
+      id: result.insertId, username: uname, email: umail,
+      is_admin: isFirstUser, is_super_admin: isFirstUser,
+      hide_default_nav: false, can_customize: null,
+    }
     const token = generateToken()
     setToken(token, user)
 
     res.status(201).json({
       message: '注册成功',
-      user: { id: user.id, username: user.username, email: user.email, is_admin: isFirstUser },
+      user,
       token,
     })
   } catch (err) {
@@ -140,6 +144,9 @@ router.post('/login', async (req, res) => {
     }
 
     const isAdmin = !!user.is_admin
+    const isSuperAdmin = !!user.is_super_admin
+    const hideDefaultNav = !!user.hide_default_nav
+    const canCustomize = user.can_customize
 
     const token = generateToken()
     setToken(token, {
@@ -147,11 +154,18 @@ router.post('/login', async (req, res) => {
       username: user.username,
       email: user.email,
       is_admin: isAdmin,
+      is_super_admin: isSuperAdmin,
+      hide_default_nav: hideDefaultNav,
+      can_customize: canCustomize,
     })
 
     res.json({
       message: '登录成功',
-      user: { id: user.id, username: user.username, email: user.email, is_admin: isAdmin },
+      user: {
+        id: user.id, username: user.username, email: user.email,
+        is_admin: isAdmin, is_super_admin: isSuperAdmin,
+        hide_default_nav: hideDefaultNav, can_customize: canCustomize,
+      },
       token,
     })
   } catch (err) {
@@ -224,13 +238,7 @@ router.post('/send-reset-code', async (req, res) => {
       return res.status(400).json({ error: '邮箱格式不正确' })
     }
 
-    // Check if email is registered
-    const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [umail])
-    if (existing.length === 0) {
-      return res.status(400).json({ error: '该邮箱未注册' })
-    }
-
-    // Check cooldown
+    // Check cooldown first (always, before checking if email exists)
     const [recent] = await pool.query(
       `SELECT created_at FROM verification_codes
        WHERE email = ? AND type = 'reset' AND created_at > DATE_SUB(NOW(), INTERVAL 60 SECOND)
@@ -238,7 +246,15 @@ router.post('/send-reset-code', async (req, res) => {
       [umail],
     )
     if (recent.length > 0) {
-      return res.status(429).json({ error: '发送过于频繁，请60秒后再试' })
+      // Still return success to avoid enumeration — just skip sending
+      return res.json({ message: '验证码已发送', cooldown: 60 })
+    }
+
+    // Check if email is registered (silently, to prevent enumeration)
+    const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [umail])
+    if (existing.length === 0) {
+      // Don't reveal that email isn't registered — return same success message
+      return res.json({ message: '验证码已发送', cooldown: 60 })
     }
 
     const code = generateCode()
@@ -310,20 +326,65 @@ router.get('/me', async (req, res) => {
       return res.status(401).json({ error: '登录已过期，请重新登录' })
     }
 
-    // Check is_admin from DB for accurate admin status
+    // Check is_admin, is_super_admin, hide_default_nav, can_customize from DB
     try {
       const [rows] = await pool.query(
-        'SELECT is_admin FROM users WHERE id = ?',
+        'SELECT is_admin, is_super_admin, hide_default_nav, can_customize FROM users WHERE id = ?',
         [user.id],
       )
       if (rows.length > 0) {
         user.is_admin = !!rows[0].is_admin
+        user.is_super_admin = !!rows[0].is_super_admin
+        user.hide_default_nav = !!rows[0].hide_default_nav
+        user.can_customize = rows[0].can_customize
       }
     } catch { /* ignore — non-critical */ }
 
     res.json({ user })
   } catch (err) {
     console.error('[auth/me]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── PUT /api/auth/me/preferences ──────────────────
+
+router.put('/me/preferences', requireAuth, async (req, res) => {
+  try {
+    const { hide_default_nav } = req.body
+
+    const updates = []
+    const params = []
+    if (hide_default_nav !== undefined) {
+      updates.push('hide_default_nav = ?')
+      params.push(hide_default_nav ? 1 : 0)
+    }
+
+    if (updates.length === 0) {
+      return res.status(400).json({ error: '无更新字段' })
+    }
+
+    params.push(req.user.id)
+    await pool.query(
+      `UPDATE users SET ${updates.join(', ')} WHERE id = ?`,
+      params,
+    )
+
+    // Return updated preferences
+    const [rows] = await pool.query(
+      'SELECT hide_default_nav, can_customize FROM users WHERE id = ?',
+      [req.user.id],
+    )
+
+    res.json({
+      message: '偏好已保存',
+      preferences: {
+        hide_default_nav: !!rows[0]?.hide_default_nav,
+        can_customize: rows[0]?.can_customize,
+      },
+    })
+  } catch (err) {
+    console.error('[auth/preferences]', err)
     res.status(500).json({ error: '服务器内部错误' })
   }
 })
