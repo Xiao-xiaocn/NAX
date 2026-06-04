@@ -1,21 +1,29 @@
 <script setup>
-import { ref } from 'vue'
-import { inject } from 'vue'
-import {
-  Brain, GitFork, Component, Palette, Cloud, X, Hash,
-} from '@lucide/vue'
+import { ref, inject } from 'vue'
+import { X, Pencil, Trash2 } from '@lucide/vue'
 import { useSidebar } from '../composables/useSidebar'
+import { useEditMode } from '../composables/useEditMode'
+import IconRenderer from './admin/IconRenderer.vue'
 
 const { showLeftSidebar, closeLeft } = useSidebar()
 const { categories } = inject('navLinks')
+const auth = inject('auth', null)
+const { editMode } = useEditMode()
 
-const categoryIconMap = { Brain, GitFork, Component, Palette, Cloud }
 const activeCategoryId = ref('')
+
+const currentUserId = auth?.currentUserId?.value || null
+
+function isCategoryOwner(cat) {
+  if (!currentUserId) return false
+  return cat.user_id == currentUserId
+}
+
+const emit = defineEmits(['editCategory', 'deleteCategory'])
 
 // Scroll to a category section
 function scrollToCategory(categoryId) {
   activeCategoryId.value = categoryId
-  // On mobile, close the sidebar after click
   if (window.innerWidth < 1024) {
     closeLeft()
     setTimeout(() => scrollTo(categoryId), 120)
@@ -103,15 +111,34 @@ function scrollTo(categoryId) {
         }"
       >
         <!-- Icon -->
-        <component
-          :is="categoryIconMap[cat.icon] || Hash"
+        <IconRenderer
+          :icon="cat.icon"
           :size="17"
           :stroke-width="1.5"
-          :color="activeCategoryId === cat.id ? 'var(--accent)' : 'var(--icon-color)'"
           class="shrink-0 transition-colors duration-200"
+          :style="{ color: activeCategoryId === cat.id ? 'var(--accent)' : 'var(--icon-color)' }"
         />
         <!-- Label -->
         <span class="flex-1 text-left truncate">{{ cat.label }}</span>
+        <!-- Edit mode buttons -->
+        <span v-if="editMode && isCategoryOwner(cat)" class="flex items-center gap-0.5 shrink-0" @click.stop>
+          <button
+            @click.stop="$emit('editCategory', cat)"
+            class="p-1 rounded hover:opacity-70"
+            :style="{ color: 'var(--text-muted)' }"
+            :title="`编辑 ${cat.label}`"
+          >
+            <Pencil :size="11" :stroke-width="2" />
+          </button>
+          <button
+            @click.stop="$emit('deleteCategory', cat)"
+            class="p-1 rounded hover:opacity-70"
+            style="color: #EF4444"
+            :title="`删除 ${cat.label}`"
+          >
+            <Trash2 :size="11" :stroke-width="2" />
+          </button>
+        </span>
       </button>
     </nav>
 

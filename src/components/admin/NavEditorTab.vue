@@ -5,19 +5,13 @@ import {
   AlertTriangle, RefreshCw, ChevronRight,
   FolderOpen, ExternalLink,
 } from '@lucide/vue'
-import {
-  GitFork, Brain, Sparkles, BookOpen, MessageCircle,
-  Package, Zap, Palette, Component, PenTool,
-  Triangle, LineChart, Database, FileCode, Command,
-  Circle, Globe, Bot, Wrench, Cpu, Cloud,
-  Camera, Music, Video, ShoppingBag, Heart, Hash,
-} from '@lucide/vue'
 import { useNavData } from '../../composables/useNavData'
 import { useSortable } from '../../composables/useSortable'
 import CategoryFormModal from './CategoryFormModal.vue'
 import LinkFormModal from './LinkFormModal.vue'
 import JsonImportExport from './JsonImportExport.vue'
 import IconRenderer from './IconRenderer.vue'
+import ClickDetailModal from './ClickDetailModal.vue'
 
 const {
   navLinks, categories, fetchNavData,
@@ -25,19 +19,6 @@ const {
   createLink, updateLink, deleteLink, reorderLinks,
 } = useNavData()
 const { initSortable } = useSortable()
-
-// ── Lucide icon map for category icons ──────────
-const categoryIconMap = {
-  GitFork, Brain, Sparkles, BookOpen, MessageCircle,
-  Package, Zap, Palette, Component, PenTool,
-  Triangle, LineChart, Database, FileCode, Command,
-  Circle, Globe, Bot, Wrench, Cpu, Cloud,
-  Camera, Music, Video, ShoppingBag, Heart, Hash,
-}
-
-function getCategoryIcon(iconName) {
-  return categoryIconMap[iconName] || Hash
-}
 
 // ── UI State ───────────────────────────────────
 const selectedCategoryId = ref('')
@@ -49,6 +30,8 @@ const showCategoryForm = ref(false)
 const editingCategory = ref(null)
 const showLinkForm = ref(false)
 const editingLink = ref(null)
+const showClickDetail = ref(false)
+const clickDetailLink = ref(null)
 
 // Sortable containers
 const categoryListRef = ref(null)
@@ -100,6 +83,9 @@ onMounted(async () => {
   }
   await nextTick()
   initCategorySortable()
+  if (selectedCategoryId.value) {
+    initLinkSortable(selectedCategoryId.value)
+  }
 })
 
 // ── Category Drag ──────────────────────────────
@@ -162,14 +148,14 @@ function openEditCategory(cat) {
   showCategoryForm.value = true
 }
 
-async function handleCategorySaved({ id, label, icon, isEdit }) {
+async function handleCategorySaved({ id, label, icon, is_public, isEdit }) {
   showCategoryForm.value = false
   try {
     if (isEdit) {
-      await updateCategory(id, { label, icon })
+      await updateCategory(id, { label, icon, is_public })
       showToast('分类已更新')
     } else {
-      await createCategory({ id, label, icon })
+      await createCategory({ id, label, icon, is_public })
       selectedCategoryId.value = id
       showToast('分类已创建')
       await nextTick()
@@ -209,6 +195,7 @@ async function handleLinkSaved(data) {
         title: data.title, description: data.description,
         url: data.url, icon: data.icon, tags: data.tags,
         category_id: data.category_id,
+        is_public: data.is_public,
       })
       showToast('链接已更新')
     } else {
@@ -244,6 +231,11 @@ async function handleRefresh() {
 
 function openLink(url) {
   window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+function openClickDetail(link) {
+  clickDetailLink.value = link
+  showClickDetail.value = true
 }
 </script>
 
@@ -367,13 +359,13 @@ function openLink(url) {
               class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors"
               :style="{
                 backgroundColor: selectedCategoryId === cat.id ? 'var(--bg-badge)' : 'var(--bg-secondary)',
+                color: selectedCategoryId === cat.id ? 'var(--accent)' : 'var(--text-muted)',
               }"
             >
-              <component
-                :is="getCategoryIcon(cat.icon)"
+              <IconRenderer
+                :icon="cat.icon"
                 :size="15"
                 :stroke-width="1.5"
-                :color="selectedCategoryId === cat.id ? 'var(--accent)' : 'var(--text-muted)'"
               />
             </span>
 
@@ -439,13 +431,12 @@ function openLink(url) {
             <span
               v-if="selectedCategory"
               class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
-              :style="{ backgroundColor: 'var(--bg-badge)' }"
+              :style="{ backgroundColor: 'var(--bg-badge)', color: 'var(--accent)' }"
             >
-              <component
-                :is="getCategoryIcon(selectedCategory.icon)"
+              <IconRenderer
+                :icon="selectedCategory.icon"
                 :size="12"
                 :stroke-width="1.5"
-                :color="'var(--accent)'"
               />
             </span>
             <h3 class="text-[10px] font-black uppercase tracking-wider truncate" :style="{ color: 'var(--text-muted)' }">
@@ -568,14 +559,16 @@ function openLink(url) {
               </span>
             </div>
 
-            <!-- Click count -->
-            <span
-              class="flex items-center gap-1 text-[10px] font-mono font-bold shrink-0"
-              :style="{ color: 'var(--text-muted)' }"
+            <!-- Click count (clickable to see detail) -->
+            <button
+              @click.stop="openClickDetail(link)"
+              class="flex items-center gap-1 text-[10px] font-mono font-bold shrink-0 cursor-pointer rounded px-1.5 py-0.5 transition-all hover:opacity-70"
+              :style="{ color: (link.click_count || link.clicks) > 0 ? 'var(--accent)' : 'var(--text-muted)' }"
+              :title="`查看 ${link.title} 的点击详情`"
             >
               <MousePointerClick :size="10" :stroke-width="1.5" />
               {{ link.click_count || link.clicks || 0 }}
-            </span>
+            </button>
 
             <!-- Actions -->
             <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
@@ -617,6 +610,12 @@ function openLink(url) {
       :categories="categories"
       @close="showLinkForm = false"
       @saved="handleLinkSaved"
+    />
+
+    <ClickDetailModal
+      v-if="showClickDetail"
+      :link="clickDetailLink"
+      @close="showClickDetail = false"
     />
   </div>
 </template>

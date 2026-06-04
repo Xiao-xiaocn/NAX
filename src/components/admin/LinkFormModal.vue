@@ -13,6 +13,7 @@ const props = defineProps({
   link: { type: Object, default: null },
   links: { type: Array, required: true },
   categories: { type: Array, required: true },
+  defaultCategoryId: { type: String, default: '' },
 })
 
 const emit = defineEmits(['close', 'saved'])
@@ -23,10 +24,30 @@ const title = ref('')
 const description = ref('')
 const url = ref('')
 const icon = ref('Circle')
+const iconUrl = ref('')
 const tagsInput = ref('')
 const categoryId = ref('')
+const isPublic = ref(false)
 const error = ref('')
 const saving = ref(false)
+const iconManuallySet = ref(false)
+
+// Auto-fill icon from URL favicon
+watch(url, (newUrl) => {
+  if (iconManuallySet.value) return
+  if (!newUrl || !newUrl.trim()) {
+    iconUrl.value = ''
+    return
+  }
+  try {
+    const u = new URL(newUrl.trim())
+    if (u.hostname) {
+      iconUrl.value = `/api/favicon/${u.hostname}`
+    }
+  } catch {
+    iconUrl.value = ''
+  }
+})
 
 const iconOptions = [
   'Brain', 'GitFork', 'Component', 'Palette', 'Cloud',
@@ -52,9 +73,23 @@ watch(() => props.link, (link) => {
     title.value = link.title || ''
     description.value = link.description || ''
     url.value = link.url || ''
-    icon.value = link.icon || 'Circle'
+    // If stored icon is a URL, put it in iconUrl; otherwise use Lucide name
+    if (link.icon && (link.icon.startsWith('http://') || link.icon.startsWith('https://'))) {
+      iconUrl.value = link.icon
+      icon.value = 'Circle'
+      iconManuallySet.value = true
+    } else {
+      icon.value = link.icon || 'Circle'
+      iconUrl.value = ''
+      iconManuallySet.value = !!(link.icon && link.icon !== 'Circle')
+    }
     tagsInput.value = Array.isArray(link.tags) ? link.tags.join(', ') : ''
     categoryId.value = link.category_id || link.category || ''
+    isPublic.value = !!(link.is_public)
+  } else {
+    // New link — reset, auto-select category from homepage context
+    iconManuallySet.value = false
+    categoryId.value = props.defaultCategoryId || ''
   }
 }, { immediate: true })
 
@@ -84,10 +119,11 @@ async function handleSubmit() {
     title: title.value.trim(),
     description: description.value.trim(),
     url: url.value.trim(),
-    icon: icon.value,
+    icon: iconUrl.value.trim() || icon.value,
     tags,
     category_id: categoryId.value,
     category: categoryId.value,
+    is_public: isPublic.value,
     isEdit,
   })
 }
@@ -102,7 +138,8 @@ async function handleSubmit() {
       <div class="fixed inset-0 transition-opacity duration-300" :style="{ backgroundColor: 'rgba(0,0,0,0.5)' }"></div>
 
       <div
-        class="relative w-full max-w-md rounded-[var(--radius-xl)] border shadow-xl p-6 space-y-4 animate-scale-in z-10"
+        class="relative w-full max-w-md rounded-[var(--radius-xl)] border shadow-xl animate-scale-in z-10 flex flex-col"
+        style="max-height: 85vh"
         :style="{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-card)',
@@ -110,7 +147,7 @@ async function handleSubmit() {
         }"
       >
         <!-- Header -->
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between px-6 pt-5 pb-1 shrink-0">
           <h3 class="text-sm font-black uppercase tracking-wider" :style="{ color: 'var(--text-primary)' }">
             {{ isEdit ? '编辑链接' : '新建链接' }}
           </h3>
@@ -124,13 +161,13 @@ async function handleSubmit() {
           </button>
         </div>
 
-        <!-- Form -->
-        <div class="space-y-3 max-h-[60vh] overflow-y-auto">
+        <!-- Form body -->
+        <div class="space-y-3 overflow-y-auto px-6 py-4 no-scrollbar-form">
           <!-- ID -->
           <div class="space-y-1">
             <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">链接 ID</label>
             <input v-model="id" :disabled="isEdit" type="text" placeholder="例如: github, chatgpt"
-              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none transition-all duration-200 disabled:opacity-50"
+              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none transition-all duration-200 disabled:opacity-50 focus:shadow-[0_0_0_1px_var(--accent)]"
               :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
           </div>
 
@@ -139,13 +176,13 @@ async function handleSubmit() {
             <div class="space-y-1">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">标题</label>
               <input v-model="title" type="text" placeholder="链接标题"
-                class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none"
+                class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)]"
                 :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
             </div>
             <div class="space-y-1">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">分类</label>
               <select v-model="categoryId"
-                class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none cursor-pointer"
+                class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none cursor-pointer focus:shadow-[0_0_0_1px_var(--accent)]"
                 :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }">
                 <option value="" disabled>选择分类...</option>
                 <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
@@ -157,7 +194,7 @@ async function handleSubmit() {
           <div class="space-y-1">
             <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">URL</label>
             <input v-model="url" type="url" placeholder="https://..."
-              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none"
+              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)]"
               :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
           </div>
 
@@ -165,7 +202,7 @@ async function handleSubmit() {
           <div class="space-y-1">
             <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">描述</label>
             <input v-model="description" type="text" placeholder="简短描述"
-              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none"
+              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)]"
               :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
           </div>
 
@@ -173,43 +210,75 @@ async function handleSubmit() {
           <div class="space-y-1">
             <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">标签 (逗号分隔)</label>
             <input v-model="tagsInput" type="text" placeholder="AI, 工具, 开发"
-              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none"
+              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)]"
               :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
           </div>
 
+          <!-- Public toggle -->
+          <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
+            :style="{
+              backgroundColor: isPublic ? 'var(--accent-soft)' : 'var(--bg-input)',
+              borderColor: isPublic ? 'var(--accent)' : 'var(--border-input)',
+            }"
+          >
+            <input v-model="isPublic" type="checkbox" class="accent-current" />
+            <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">所有用户共有</span>
+            <span class="text-[10px]" :style="{ color: 'var(--text-muted)' }">（公开此链接给所有用户）</span>
+          </label>
+
           <!-- Icon preview + picker -->
-          <div class="space-y-1">
-            <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">图标预览</label>
-            <div
-              class="w-10 h-10 rounded-xl flex items-center justify-center border mb-2"
-              :style="{
-                backgroundColor: 'var(--bg-badge)',
-                borderColor: 'var(--border-card)',
-              }"
-            >
-              <component
-                :is="currentIconComponent"
-                :size="20"
-                :stroke-width="1.5"
-                :color="'var(--accent)'"
-              />
+          <div class="space-y-2">
+            <!-- Unified icon preview: favicon/custom image or Lucide -->
+            <div class="flex items-center gap-3">
+              <div
+                class="w-10 h-10 rounded-xl flex items-center justify-center border shrink-0"
+                :style="{
+                  backgroundColor: 'var(--bg-badge)',
+                  borderColor: 'var(--border-card)',
+                }"
+              >
+                <img
+                  v-if="iconUrl"
+                  :src="iconUrl"
+                  :width="20"
+                  :height="20"
+                  class="rounded object-contain"
+                  @error="$event.target.style.display='none'"
+                  alt=""
+                  referrerpolicy="no-referrer"
+                />
+                <component
+                  v-else
+                  :is="currentIconComponent"
+                  :size="20"
+                  :stroke-width="1.5"
+                  :color="'var(--accent)'"
+                />
+              </div>
+              <div class="flex-1">
+                <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">图标 URL</label>
+                <input v-model="iconUrl" type="url" placeholder="留空使用下方图标，或输入图片URL"
+                  @input="iconManuallySet = true"
+                  class="w-full px-2.5 py-1.5 rounded-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)] mt-0.5"
+                  :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
+              </div>
             </div>
 
             <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">选择图标</label>
             <div class="grid grid-cols-9 gap-1.5">
               <button
-                v-for="opt in iconOptions" :key="opt" @click="icon = opt"
+                v-for="opt in iconOptions" :key="opt" @click="icon = opt; iconUrl = ''; iconManuallySet = true"
                 class="p-1.5 rounded-md transition-all duration-150 cursor-pointer border"
                 :style="{
-                  backgroundColor: icon === opt ? 'var(--accent-soft)' : 'var(--bg-input)',
-                  borderColor: icon === opt ? 'var(--accent)' : 'var(--border-input)',
+                  backgroundColor: icon === opt && !iconUrl ? 'var(--accent-soft)' : 'var(--bg-input)',
+                  borderColor: icon === opt && !iconUrl ? 'var(--accent)' : 'var(--border-input)',
                 }"
                 :aria-label="opt" :title="opt">
                 <component
                   :is="iconMap[opt] || Circle"
                   :size="14"
                   :stroke-width="1.5"
-                  :color="icon === opt ? 'var(--accent)' : 'var(--text-muted)'"
+                  :color="icon === opt && !iconUrl ? 'var(--accent)' : 'var(--text-muted)'"
                 />
               </button>
             </div>
@@ -217,10 +286,10 @@ async function handleSubmit() {
         </div>
 
         <!-- Error -->
-        <p v-if="error" class="text-[11px] font-semibold" style="color: #EF4444">{{ error }}</p>
+        <p v-if="error" class="text-[11px] font-semibold px-6 pb-1" style="color: #EF4444">{{ error }}</p>
 
         <!-- Actions -->
-        <div class="flex items-center justify-end gap-2 pt-1">
+        <div class="flex items-center justify-end gap-2 px-6 pb-5 pt-1 shrink-0">
           <button @click="$emit('close')"
             class="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200"
             :style="{ backgroundColor: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-text)' }">取消</button>
@@ -234,6 +303,17 @@ async function handleSubmit() {
     </div>
   </Teleport>
 </template>
+
+<style>
+/* Must NOT be scoped — ::-webkit-scrollbar pseudo-elements don't work with Vue scoped selectors */
+.no-scrollbar-form {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar-form::-webkit-scrollbar {
+  display: none;
+}
+</style>
 
 <style scoped>
 .animate-scale-in {

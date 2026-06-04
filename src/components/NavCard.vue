@@ -1,29 +1,19 @@
 <script setup>
 import { computed, inject } from 'vue'
 import {
-  GitFork, Brain, Sparkles, BookOpen, MessageCircle,
-  Package, Zap, Palette, Component, PenTool,
-  Triangle, LineChart, Database, FileCode, Command,
-  Circle, ArrowUpRight, MousePointerClick,
+  ArrowUpRight, MousePointerClick, Pencil, Trash2,
 } from '@lucide/vue'
+import IconRenderer from './admin/IconRenderer.vue'
 
 const props = defineProps({
-  link: {
-    type: Object,
-    required: true,
-  },
+  link: { type: Object, required: true },
+  editMode: { type: Boolean, default: false },
+  isOwner: { type: Boolean, default: false },
 })
 
+const emit = defineEmits(['edit', 'delete'])
+
 const clicks = inject('clicks', null)
-
-const iconMap = {
-  GitFork, Brain, Sparkles, BookOpen, MessageCircle,
-  Package, Zap, Palette, Component, PenTool,
-  Triangle, LineChart, Database, FileCode, Command,
-  Circle,
-}
-
-const IconComponent = computed(() => iconMap[props.link.icon] || Circle)
 
 const clickCount = computed(() => {
   if (!clicks) return props.link.clicks || ''
@@ -68,6 +58,29 @@ function handleClick() {
       e.currentTarget.style.transform = 'translateY(-2px)';
     }"
   >
+    <!-- Edit overlay (appears in edit mode when user owns this link) -->
+    <div
+      v-if="editMode && isOwner"
+      class="absolute top-2 right-2 flex items-center gap-0.5 z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+    >
+      <button
+        @click.prevent.stop="$emit('edit', link)"
+        class="p-1.5 rounded-lg cursor-pointer transition-all duration-150 hover:scale-110"
+        :style="{ backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)', border: '1px solid var(--border-card)' }"
+        :aria-label="`编辑 ${link.title}`"
+      >
+        <Pencil :size="11" :stroke-width="2" />
+      </button>
+      <button
+        @click.prevent.stop="$emit('delete', link)"
+        class="p-1.5 rounded-lg cursor-pointer transition-all duration-150 hover:scale-110"
+        :style="{ backgroundColor: 'var(--bg-card)', color: '#EF4444', border: '1px solid var(--border-card)' }"
+        :aria-label="`删除 ${link.title}`"
+      >
+        <Trash2 :size="11" :stroke-width="2" />
+      </button>
+    </div>
+
     <!-- Card content -->
     <div class="flex items-center gap-4">
       <!-- Icon container -->
@@ -79,11 +92,12 @@ function handleClick() {
           borderWidth: '1px',
         }"
       >
-        <component
-          :is="IconComponent"
-          :size="20"
+        <IconRenderer
+          :url="link.url"
+          :icon="link.icon"
+          :size="24"
           :stroke-width="1.5"
-          :color="'var(--icon-color)'"
+          style="color: var(--icon-color)"
         />
       </div>
 

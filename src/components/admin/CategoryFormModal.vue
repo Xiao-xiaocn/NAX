@@ -20,6 +20,8 @@ const isEdit = !!props.category
 const id = ref('')
 const label = ref('')
 const icon = ref('Hash')
+const iconUrl = ref('')
+const isPublic = ref(false)
 const error = ref('')
 const saving = ref(false)
 
@@ -45,7 +47,14 @@ watch(() => props.category, (cat) => {
   if (cat) {
     id.value = cat.id || ''
     label.value = cat.label || ''
-    icon.value = cat.icon || 'Hash'
+    if (cat.icon && (cat.icon.startsWith('http://') || cat.icon.startsWith('https://'))) {
+      iconUrl.value = cat.icon
+      icon.value = 'Hash'
+    } else {
+      icon.value = cat.icon || 'Hash'
+      iconUrl.value = ''
+    }
+    isPublic.value = !!(cat.is_public)
   }
 }, { immediate: true })
 
@@ -66,7 +75,8 @@ async function handleSubmit() {
   emit('saved', {
     id: id.value.trim(),
     label: label.value.trim(),
-    icon: icon.value,
+    icon: iconUrl.value.trim() || icon.value,
+    is_public: isPublic.value,
     isEdit,
   })
 }
@@ -119,7 +129,7 @@ function handleClose() {
               :disabled="isEdit"
               type="text"
               placeholder="例如: tools, ai"
-              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none transition-all duration-200 disabled:opacity-50"
+              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none transition-all duration-200 disabled:opacity-50 focus:shadow-[0_0_0_1px_var(--accent)]"
               :style="{
                 backgroundColor: 'var(--bg-input)',
                 borderColor: 'var(--border-input)',
@@ -137,7 +147,7 @@ function handleClose() {
               v-model="label"
               type="text"
               placeholder="例如: AI 工具"
-              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none transition-all duration-200"
+              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none transition-all duration-200 focus:shadow-[0_0_0_1px_var(--accent)]"
               :style="{
                 backgroundColor: 'var(--bg-input)',
                 borderColor: 'var(--border-input)',
@@ -146,38 +156,65 @@ function handleClose() {
             />
           </div>
 
+          <!-- Public toggle -->
+          <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
+            :style="{
+              backgroundColor: isPublic ? 'var(--accent-soft)' : 'var(--bg-input)',
+              borderColor: isPublic ? 'var(--accent)' : 'var(--border-input)',
+            }"
+          >
+            <input v-model="isPublic" type="checkbox" class="accent-current" />
+            <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">所有用户共有</span>
+            <span class="text-[10px]" :style="{ color: 'var(--text-muted)' }">（公开此分类给所有用户）</span>
+          </label>
+
           <!-- Icon preview + picker -->
-          <div class="space-y-1">
-            <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-              图标预览
-            </label>
-            <div
-              class="w-10 h-10 rounded-xl flex items-center justify-center border mb-2"
-              :style="{
-                backgroundColor: 'var(--bg-badge)',
-                borderColor: 'var(--border-card)',
-              }"
-            >
-              <component
-                :is="currentIconComponent"
-                :size="20"
-                :stroke-width="1.5"
-                :color="'var(--accent)'"
-              />
+          <div class="space-y-2">
+            <!-- Unified icon preview: custom image or Lucide -->
+            <div class="flex items-center gap-3">
+              <div
+                class="w-10 h-10 rounded-xl flex items-center justify-center border shrink-0"
+                :style="{
+                  backgroundColor: 'var(--bg-badge)',
+                  borderColor: 'var(--border-card)',
+                }"
+              >
+                <img
+                  v-if="iconUrl"
+                  :src="iconUrl"
+                  :width="20"
+                  :height="20"
+                  class="rounded object-contain"
+                  @error="$event.target.style.display='none'"
+                  alt=""
+                  referrerpolicy="no-referrer"
+                />
+                <component
+                  v-else
+                  :is="currentIconComponent"
+                  :size="20"
+                  :stroke-width="1.5"
+                  :color="'var(--accent)'"
+                />
+              </div>
+              <div class="flex-1">
+                <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">图标 URL</label>
+                <input v-model="iconUrl" type="url" placeholder="留空使用下方图标，或输入图片URL"
+                  class="w-full px-2.5 py-1.5 rounded-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)] mt-0.5"
+                  :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
+              </div>
             </div>
 
-            <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-              选择图标
-            </label>
+            <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">选择图标</label>
             <div class="grid grid-cols-9 gap-1.5">
               <button
                 v-for="opt in iconOptions"
                 :key="opt"
-                @click="icon = opt"
+                @click="icon = opt; iconUrl = ''"
                 class="p-1.5 rounded-md transition-all duration-150 cursor-pointer border"
                 :style="{
-                  backgroundColor: icon === opt ? 'var(--accent-soft)' : 'var(--bg-input)',
-                  borderColor: icon === opt ? 'var(--accent)' : 'var(--border-input)',
+                  backgroundColor: icon === opt && !iconUrl ? 'var(--accent-soft)' : 'var(--bg-input)',
+                  borderColor: icon === opt && !iconUrl ? 'var(--accent)' : 'var(--border-input)',
                 }"
                 :aria-label="opt"
                 :title="opt"
@@ -186,7 +223,7 @@ function handleClose() {
                   :is="iconMap[opt] || Hash"
                   :size="14"
                   :stroke-width="1.5"
-                  :color="icon === opt ? 'var(--accent)' : 'var(--text-muted)'"
+                  :color="icon === opt && !iconUrl ? 'var(--accent)' : 'var(--text-muted)'"
                 />
               </button>
             </div>

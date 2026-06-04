@@ -21,6 +21,7 @@ function saveSession(user, token) {
   localStorage.setItem(
     SESSION_KEY,
     JSON.stringify({
+      id: user.id,
       username: user.username,
       email: user.email,
       token,
@@ -57,16 +58,18 @@ function authHeaders() {
 // ── Module-level reactive state ──────────────────
 
 const stored = loadSession()
-const currentUser = ref(stored?.username || '')
-const isAdmin = ref(stored?.is_admin || false)
+const hasSession = !!(stored && stored.token && Date.now() < stored.expiresAt)
+const currentUser = ref(hasSession ? stored.username : '')
+const isAdmin = ref(hasSession ? stored.is_admin : false)
+const isLoggedIn = ref(hasSession)
 const showModal = ref(false)
 const loginTab = ref('login') // 'login' | 'register' | 'forgot'
 const pendingCodeEmail = ref('') // email that just received a code
 
 export function useAuth() {
-  const isLoggedIn = computed(() => {
+  const currentUserId = computed(() => {
     const s = loadSession()
-    return !!(s && s.token && Date.now() < s.expiresAt)
+    return s?.id || null
   })
 
   function openLogin(tab = 'login') {
@@ -90,6 +93,7 @@ export function useAuth() {
 
     currentUser.value = data.user.username
     isAdmin.value = data.user.is_admin || false
+    isLoggedIn.value = true
     saveSession(data.user, data.token)
     return data.user
   }
@@ -105,6 +109,7 @@ export function useAuth() {
 
     currentUser.value = data.user.username
     isAdmin.value = data.user.is_admin || false
+    isLoggedIn.value = true
     saveSession(data.user, data.token)
     pendingCodeEmail.value = ''
     return data.user
@@ -159,19 +164,27 @@ export function useAuth() {
         headers: { Authorization: `Bearer ${s.token}` },
       })
       if (!res.ok) {
-        clearSession()
-        currentUser.value = ''
-        isAdmin.value = false
-        return null
+        // Server returned an error (e.g. 401) — but DON'T clear local session.
+        // The token might be genuinely expired, but clearing on every transient
+        // failure (force-refresh, Vite proxy restart, etc.) destroys UX.
+        // Individual API calls will reject with 401 if the token is truly invalid.
+        if (res.status === 401) {
+          // Token truly invalid — clear only on explicit 401
+          clearSession()
+          currentUser.value = ''
+          isAdmin.value = false
+          isLoggedIn.value = false
+          return null
+        }
+        // Server error (5xx) or other — keep local session as fallback
+        return s.username ? { username: s.username } : null
       }
       const data = await res.json()
       currentUser.value = data.user.username
       isAdmin.value = data.user.is_admin || false
-      // Update session with latest is_admin
-      const session = loadSession()
-      if (session) {
-        saveSession({ ...data.user, is_admin: data.user.is_admin }, session.token)
-      }
+      isLoggedIn.value = true
+      // Update session with latest is_admin (re-use existing token)
+      saveSession({ ...data.user, is_admin: data.user.is_admin }, s.token)
       return data.user
     } catch {
       // Server unreachable — keep local session as fallback
@@ -194,6 +207,7 @@ export function useAuth() {
 
     currentUser.value = ''
     isAdmin.value = false
+    isLoggedIn.value = false
     clearSession()
     showModal.value = false
   }
@@ -206,6 +220,7 @@ export function useAuth() {
     currentUser,
     isAdmin,
     isLoggedIn,
+    currentUserId,
     showModal,
     loginTab,
     openLogin,

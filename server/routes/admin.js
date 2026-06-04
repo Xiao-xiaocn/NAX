@@ -13,7 +13,7 @@ router.use(requireAdmin)
 router.get('/users', async (req, res) => {
   try {
     const [users] = await pool.query(
-      'SELECT id, username, email, is_admin, created_at, updated_at FROM users ORDER BY created_at DESC',
+      'SELECT id, username, email, is_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links, created_at, updated_at FROM users ORDER BY created_at DESC',
     )
     res.json({ users })
   } catch (err) {
@@ -238,6 +238,233 @@ router.get('/clicks', async (req, res) => {
     })
   } catch (err) {
     console.error('[admin/clicks]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── User Permissions ──────────────────────────────
+
+// GET /api/admin/users/:id/permissions
+router.get('/users/:id/permissions', async (req, res) => {
+  try {
+    const { id } = req.params
+    const [rows] = await pool.query(
+      'SELECT id, username, email, is_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links FROM users WHERE id = ?',
+      [id],
+    )
+    if (rows.length === 0) {
+      return res.status(404).json({ error: '用户不存在' })
+    }
+    res.json({ user: rows[0] })
+  } catch (err) {
+    console.error('[admin/permissions]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// PUT /api/admin/users/:id/permissions
+router.put('/users/:id/permissions', async (req, res) => {
+  try {
+    const { id } = req.params
+    const { max_categories, max_links, can_create_links, can_edit_links, can_delete_links } = req.body
+
+    const [exists] = await pool.query('SELECT id FROM users WHERE id = ?', [id])
+    if (exists.length === 0) {
+      return res.status(404).json({ error: '用户不存在' })
+    }
+
+    const updates = []
+    const params = []
+    if (max_categories !== undefined) { updates.push('max_categories = ?'); params.push(Number(max_categories)) }
+    if (max_links !== undefined) { updates.push('max_links = ?'); params.push(Number(max_links)) }
+    if (can_create_links !== undefined) { updates.push('can_create_links = ?'); params.push(can_create_links ? 1 : 0) }
+    if (can_edit_links !== undefined) { updates.push('can_edit_links = ?'); params.push(can_edit_links ? 1 : 0) }
+    if (can_delete_links !== undefined) { updates.push('can_delete_links = ?'); params.push(can_delete_links ? 1 : 0) }
+
+    if (updates.length === 0) {
+      return res.status(400).json({ error: '无更新字段' })
+    }
+
+    params.push(id)
+    await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params)
+
+    const [rows] = await pool.query(
+      'SELECT id, username, email, is_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links FROM users WHERE id = ?',
+      [id],
+    )
+    res.json({ user: rows[0], message: '权限已更新' })
+  } catch (err) {
+    console.error('[admin/permissions]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── GET /api/admin/clicks/per-link/:linkId ─────────
+// Detailed click records for a specific link
+
+router.get('/clicks/per-link/:linkId', async (req, res) => {
+  try {
+    const { linkId } = req.params
+    const { limit = 50, offset = 0 } = req.query
+    const numLimit = Math.min(Math.max(1, parseInt(limit, 10) || 50), 200)
+    const numOffset = Math.max(0, parseInt(offset, 10) || 0)
+
+    const [clicks] = await pool.query(
+      `SELECT c.id, c.link_id, c.user_id, u.username, c.ip_address, c.country, c.user_agent, c.created_at
+       FROM clicks c
+       LEFT JOIN users u ON c.user_id = u.id
+       WHERE c.link_id = ?
+       ORDER BY c.created_at DESC
+       LIMIT ? OFFSET ?`,
+      [linkId, numLimit, numOffset],
+    )
+
+    const [total] = await pool.query(
+      'SELECT COUNT(*) AS total FROM clicks WHERE link_id = ?',
+      [linkId],
+    )
+
+    // Per-link stats: daily breakdown (last 7 days)
+    const [daily] = await pool.query(
+      `SELECT DATE(created_at) AS date, COUNT(*) AS count
+       FROM clicks
+       WHERE link_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+       GROUP BY DATE(created_at)
+       ORDER BY date`,
+      [linkId],
+    )
+
+    res.json({
+      clicks,
+      total: total[0]?.total || 0,
+      dailyTimeline: daily,
+      limit: numLimit,
+      offset: numOffset,
+    })
+  } catch (err) {
+    console.error('[admin/clicks/per-link]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── GET /api/admin/clicks/by-user/:userId ──────────
+// Click records for a specific user
+
+router.get('/clicks/by-user/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params
+    const { limit = 50, offset = 0 } = req.query
+    const numLimit = Math.min(Math.max(1, parseInt(limit, 10) || 50), 200)
+    const numOffset = Math.max(0, parseInt(offset, 10) || 0)
+
+    const [clicks] = await pool.query(
+      `SELECT c.id, c.link_id, c.ip_address, c.country, c.user_agent, c.created_at
+       FROM clicks c
+       WHERE c.user_id = ?
+       ORDER BY c.created_at DESC
+       LIMIT ? OFFSET ?`,
+      [userId, numLimit, numOffset],
+    )
+
+    const [total] = await pool.query(
+      'SELECT COUNT(*) AS total FROM clicks WHERE user_id = ?',
+      [userId],
+    )
+
+    // Aggregate: most-clicked links for this user
+    const [topLinks] = await pool.query(
+      `SELECT link_id, COUNT(*) AS count
+       FROM clicks
+       WHERE user_id = ?
+       GROUP BY link_id
+       ORDER BY count DESC
+       LIMIT 10`,
+      [userId],
+    )
+
+    res.json({
+      clicks,
+      total: total[0]?.total || 0,
+      topLinks,
+      limit: numLimit,
+      offset: numOffset,
+    })
+  } catch (err) {
+    console.error('[admin/clicks/by-user]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── GET/PUT /api/admin/settings ────────────────────
+// Leaderboard visibility & other app config
+
+router.get('/settings', async (_req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT setting_key, setting_value FROM settings')
+    const settings = {}
+    for (const r of rows) {
+      settings[r.setting_key] = r.setting_value
+    }
+    res.json({ settings })
+  } catch (err) {
+    console.error('[admin/settings]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+router.put('/settings', async (req, res) => {
+  try {
+    const {
+      leaderboard_visibility,
+      registration_enabled,
+      smtp_host, smtp_port, smtp_secure, smtp_user, smtp_pass, smtp_from,
+    } = req.body
+
+    const updates = []
+
+    if (leaderboard_visibility !== undefined) {
+      if (!['public', 'admin', 'off'].includes(leaderboard_visibility)) {
+        return res.status(400).json({ error: 'leaderboard_visibility 必须为 public, admin 或 off' })
+      }
+      updates.push(['leaderboard_visibility', leaderboard_visibility])
+    }
+
+    if (registration_enabled !== undefined) {
+      updates.push(['registration_enabled', registration_enabled ? 'true' : 'false'])
+    }
+
+    // SMTP settings (store as-is, mailer reads from DB)
+    if (smtp_host !== undefined) updates.push(['smtp_host', smtp_host])
+    if (smtp_port !== undefined) updates.push(['smtp_port', String(smtp_port)])
+    if (smtp_secure !== undefined) updates.push(['smtp_secure', smtp_secure ? 'true' : 'false'])
+    if (smtp_user !== undefined) updates.push(['smtp_user', smtp_user])
+    if (smtp_pass !== undefined) updates.push(['smtp_pass', smtp_pass])
+    if (smtp_from !== undefined) updates.push(['smtp_from', smtp_from])
+
+    for (const [key, value] of updates) {
+      await pool.query(
+        `INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+        [key, value],
+      )
+    }
+
+    // Reset mailer transporter if SMTP settings changed
+    if (updates.some(([k]) => k.startsWith('smtp_'))) {
+      try {
+        const { resetTransporter } = await import('../mailer.js')
+        resetTransporter()
+      } catch { /* non-critical */ }
+    }
+
+    const [rows] = await pool.query('SELECT setting_key, setting_value FROM settings')
+    const settings = {}
+    for (const r of rows) {
+      settings[r.setting_key] = r.setting_value
+    }
+    res.json({ settings, message: '设置已保存' })
+  } catch (err) {
+    console.error('[admin/settings]', err)
     res.status(500).json({ error: '服务器内部错误' })
   }
 })

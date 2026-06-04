@@ -3,14 +3,12 @@ import { ref } from 'vue'
 import { Download, Upload, AlertTriangle } from '@lucide/vue'
 import { useNavData } from '../../composables/useNavData'
 
-const { exportData, importData, seedData } = useNavData()
+const { exportData, importData } = useNavData()
 const emit = defineEmits(['refreshed'])
 
 const message = ref('')
-const messageType = ref('info') // info | error | success
+const messageType = ref('info')
 const importing = ref(false)
-const seeding = ref(false)
-const importMode = ref('replace')
 const fileInput = ref(null)
 
 async function handleExport() {
@@ -45,16 +43,14 @@ async function handleImport() {
     const json = JSON.parse(text)
 
     if (!json.data && json.categories) {
-      // Direct format: { categories: [...], navLinks: [...] }
-      await importData({ categories: json.categories, navLinks: json.navLinks }, importMode.value)
+      await importData({ categories: json.categories, navLinks: json.navLinks }, 'replace')
     } else if (json.data) {
-      // Wrapped export format: { exportedAt, version, data: { categories, navLinks } }
-      await importData(json.data, importMode.value)
+      await importData(json.data, 'replace')
     } else {
       throw new Error('无法识别的 JSON 格式')
     }
 
-    message.value = importMode.value === 'replace' ? '数据已替换导入' : '数据已合并导入'
+    message.value = '数据已导入'
     messageType.value = 'success'
     emit('refreshed')
   } catch (err) {
@@ -63,22 +59,6 @@ async function handleImport() {
   } finally {
     importing.value = false
     fileInput.value.value = ''
-  }
-}
-
-async function handleSeed() {
-  seeding.value = true
-  message.value = ''
-  try {
-    const result = await seedData()
-    message.value = result.message
-    messageType.value = 'success'
-    emit('refreshed')
-  } catch (err) {
-    message.value = err.message
-    messageType.value = 'error'
-  } finally {
-    seeding.value = false
   }
 }
 </script>
@@ -112,30 +92,6 @@ async function handleSeed() {
           :disabled="importing"
         />
       </label>
-
-      <!-- Mode toggle for import -->
-      <select
-        v-model="importMode"
-        class="px-2 py-1.5 rounded-lg text-xs font-semibold outline-none cursor-pointer border"
-        :style="{
-          backgroundColor: 'var(--bg-input)',
-          borderColor: 'var(--border-input)',
-          color: 'var(--text-primary)',
-        }"
-      >
-        <option value="replace">替换模式</option>
-        <option value="merge">合并模式</option>
-      </select>
-
-      <!-- Seed -->
-      <button
-        @click="handleSeed"
-        :disabled="seeding"
-        class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200 disabled:opacity-50"
-        :style="{ backgroundColor: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-text)' }"
-      >
-        {{ seeding ? '初始化中...' : '种子数据' }}
-      </button>
     </div>
 
     <!-- Message -->

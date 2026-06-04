@@ -1,17 +1,139 @@
 <script setup>
-import { inject } from 'vue'
+import { inject, ref } from 'vue'
 import {
-  Search, Brain, GitFork, Component, Palette, Cloud, Hash,
+  Search, Pencil, Trash2, Plus,
 } from '@lucide/vue'
+import { useEditMode } from '../composables/useEditMode'
+import { useNavData } from '../composables/useNavData'
 import NavCard from './NavCard.vue'
+import IconRenderer from './admin/IconRenderer.vue'
+import CategoryFormModal from './admin/CategoryFormModal.vue'
+import LinkFormModal from './admin/LinkFormModal.vue'
 
 const { groupedFilteredLinks, isEmpty, query, isSearching } = inject('search')
+const auth = inject('auth', null)
+const { editMode } = useEditMode()
+const { navLinks, categories, deleteMyCategory, deleteMyLink, createMyCategory,
+  updateMyCategory, createMyLink, updateMyLink } = useNavData()
 
-const categoryIconMap = { Brain, GitFork, Component, Palette, Cloud }
+// ── Category edit modals ──
+const editingCategory = ref(null)
+const showCategoryForm = ref(false)
+
+function openEditCategory(cat) {
+  editingCategory.value = cat
+  showCategoryForm.value = true
+}
+
+function openNewCategory() {
+  editingCategory.value = null
+  showCategoryForm.value = true
+}
+
+async function handleCategorySaved({ id, label, icon, is_public, isEdit }) {
+  showCategoryForm.value = false
+  try {
+    if (isEdit) {
+      await updateMyCategory(id, { label, icon, is_public })
+    } else {
+      await createMyCategory({ id, label, icon, is_public })
+    }
+  } catch (err) {
+    alert(typeof err === 'string' ? err : err.message)
+  }
+}
+
+async function handleDeleteCategory(cat) {
+  if (!confirm(`确认删除分类 "${cat.label}"？\n该分类下的链接也会被删除。`)) return
+  try {
+    await deleteMyCategory(cat.id)
+  } catch (err) {
+    alert(typeof err === 'string' ? err : err.message)
+  }
+}
+
+// ── Link edit modals ──
+const editingLink = ref(null)
+const showLinkForm = ref(false)
+
+function openEditLink(link) {
+  editingLink.value = link
+  showLinkForm.value = true
+}
+
+function openNewLink() {
+  editingLink.value = null
+  showLinkForm.value = true
+}
+
+async function handleLinkSaved(data) {
+  showLinkForm.value = false
+  try {
+    if (data.isEdit) {
+      await updateMyLink(data.id, {
+        title: data.title, description: data.description,
+        url: data.url, icon: data.icon, tags: data.tags,
+        category_id: data.category_id,
+        is_public: data.is_public,
+      })
+    } else {
+      await createMyLink(data)
+    }
+  } catch (err) {
+    alert(typeof err === 'string' ? err : err.message)
+  }
+}
+
+async function handleDeleteLink(link) {
+  if (!confirm(`确认删除链接 "${link.title}"？`)) return
+  try {
+    await deleteMyLink(link.id)
+  } catch (err) {
+    alert(typeof err === 'string' ? err : err.message)
+  }
+}
+
+// ── Ownership helpers ──
+const currentUserId = auth?.currentUserId?.value || null
+
+function isCategoryOwner(cat) {
+  if (!currentUserId) return false
+  return cat.user_id == currentUserId
+}
+
+function isLinkOwner(link) {
+  if (!currentUserId) return false
+  return link.user_id == currentUserId
+}
+
+// ── Active category for new link ──
+const addLinkCategory = ref(null)
 </script>
 
 <template>
   <div class="space-y-10">
+    <!-- Edit mode banner -->
+    <div
+      v-if="editMode"
+      class="flex items-center justify-between px-4 py-3 rounded-[var(--radius-lg)] border"
+      :style="{
+        backgroundColor: 'var(--accent-soft)',
+        borderColor: 'var(--accent)',
+      }"
+    >
+      <span class="text-xs font-bold" :style="{ color: 'var(--accent)' }">
+        编辑模式已开启 — 你可以编辑自己创建的链接和分类
+      </span>
+      <button
+        @click="openNewCategory"
+        class="flex items-center gap-1 px-3 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer transition-all duration-200"
+        :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+      >
+        <Plus :size="11" :stroke-width="2.5" />
+        添加分类
+      </button>
+    </div>
+
     <!-- Search banner (shown when searching) -->
     <div
       v-if="isSearching"
@@ -39,12 +161,12 @@ const categoryIconMap = { Brain, GitFork, Component, Palette, Cloud }
       >
         <!-- Category header -->
         <div class="flex items-center gap-2.5">
-          <component
-            :is="categoryIconMap[group.icon] || Hash"
+          <IconRenderer
+            :icon="group.icon"
             :size="16"
             :stroke-width="1.5"
-            :color="'var(--accent)'"
             class="shrink-0"
+            style="color: var(--accent)"
           />
           <h2
             class="text-sm font-black tracking-wider uppercase"
@@ -61,6 +183,37 @@ const categoryIconMap = { Brain, GitFork, Component, Palette, Cloud }
           >
             {{ group.links.length }}
           </span>
+
+          <!-- Edit mode: category edit/delete buttons -->
+          <template v-if="editMode && isCategoryOwner(group)">
+            <button
+              @click="openEditCategory(group)"
+              class="p-1 rounded hover:opacity-70 transition-opacity"
+              :style="{ color: 'var(--text-muted)' }"
+              :title="`编辑分类 ${group.label}`"
+            >
+              <Pencil :size="12" :stroke-width="1.5" />
+            </button>
+            <button
+              @click="handleDeleteCategory(group)"
+              class="p-1 rounded hover:opacity-70 transition-opacity"
+              style="color: #EF4444"
+              :title="`删除分类 ${group.label}`"
+            >
+              <Trash2 :size="12" :stroke-width="1.5" />
+            </button>
+          </template>
+
+          <!-- Edit mode: add link to this category -->
+          <button
+            v-if="editMode"
+            @click="addLinkCategory = group; openNewLink()"
+            class="flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer hover:opacity-75 transition-opacity"
+            :style="{ backgroundColor: 'var(--bg-badge)', color: 'var(--text-muted)' }"
+          >
+            <Plus :size="10" :stroke-width="2" />
+            链接
+          </button>
         </div>
 
         <!-- Category grid -->
@@ -72,7 +225,13 @@ const categoryIconMap = { Brain, GitFork, Component, Palette, Cloud }
             :key="link.id"
             class="animate-fade-in"
           >
-            <NavCard :link="link" />
+            <NavCard
+              :link="link"
+              :edit-mode="editMode"
+              :is-owner="isLinkOwner(link)"
+              @edit="openEditLink"
+              @delete="handleDeleteLink"
+            />
           </div>
         </div>
       </section>
@@ -115,4 +274,24 @@ const categoryIconMap = { Brain, GitFork, Component, Palette, Cloud }
       </p>
     </div>
   </div>
+
+  <!-- Category form modal -->
+  <CategoryFormModal
+    v-if="showCategoryForm"
+    :category="editingCategory"
+    :categories="categories"
+    @close="showCategoryForm = false"
+    @saved="handleCategorySaved"
+  />
+
+  <!-- Link form modal -->
+  <LinkFormModal
+    v-if="showLinkForm"
+    :link="editingLink"
+    :links="navLinks"
+    :categories="categories"
+    :defaultCategoryId="addLinkCategory?.id || ''"
+    @close="showLinkForm = false"
+    @saved="handleLinkSaved"
+  />
 </template>

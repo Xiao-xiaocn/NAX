@@ -28,9 +28,10 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
 })
 
-function handleLoginClick(tab = 'login') {
+function handleLoginClick(tab) {
+  const targetTab = (typeof tab === 'string') ? tab : 'login'
   closeRight()
-  setTimeout(() => openLogin(tab), 150)
+  setTimeout(() => openLogin(targetTab), 150)
 }
 </script>
 

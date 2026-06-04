@@ -32,6 +32,14 @@ function generateCode() {
 
 router.post('/register', async (req, res) => {
   try {
+    // Check if registration is enabled
+    const [regRows] = await pool.query(
+      "SELECT setting_value FROM settings WHERE setting_key = 'registration_enabled'"
+    )
+    if (regRows.length > 0 && regRows[0].setting_value === 'false') {
+      return res.status(403).json({ error: '注册功能已被管理员关闭' })
+    }
+
     const { username, email, password, code } = req.body
 
     // Validate
@@ -156,6 +164,14 @@ router.post('/login', async (req, res) => {
 
 router.post('/send-code', async (req, res) => {
   try {
+    // Check if registration is enabled
+    const [regRows] = await pool.query(
+      "SELECT setting_value FROM settings WHERE setting_key = 'registration_enabled'"
+    )
+    if (regRows.length > 0 && regRows[0].setting_value === 'false') {
+      return res.status(403).json({ error: '注册功能已被管理员关闭' })
+    }
+
     const { email } = req.body
     const umail = (email || '').trim().toLowerCase()
 

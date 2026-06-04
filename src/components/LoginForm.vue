@@ -14,6 +14,7 @@ const {
 
 // ── Tab state ──────────────────────────────────
 const activeTab = ref(loginTab.value) // 'login' | 'register' | 'forgot'
+const registrationEnabled = ref(true)
 
 // ── Shared state ───────────────────────────────
 const formState = ref('idle') // 'idle' | 'loading' | 'success' | 'error'
@@ -261,14 +262,32 @@ function handleClose() {
 
 function switchTab(tab) {
   if (formState.value === 'loading') return
+  if (tab === 'register' && !registrationEnabled.value) return
   resetAll()
   activeTab.value = tab
 }
 
-// Sync activeTab with loginTab when modal opens
+// Sync activeTab with loginTab when modal opens; check registration status
+async function checkRegistrationStatus() {
+  try {
+    const res = await fetch('/api/clicks/settings/public')
+    if (res.ok) {
+      const data = await res.json()
+      registrationEnabled.value = data.registration_enabled !== false
+    }
+  } catch {
+    registrationEnabled.value = true // default: enabled
+  }
+}
+
 watch(showModal, (val) => {
   if (val) {
     activeTab.value = loginTab.value
+    checkRegistrationStatus()
+    // If registration is disabled and user was on register tab, switch to login
+    if (!registrationEnabled.value && activeTab.value === 'register') {
+      activeTab.value = 'login'
+    }
   }
 })
 
@@ -360,6 +379,7 @@ const codeCooldownText = computed(() =>
               ></span>
             </button>
             <button
+              v-if="registrationEnabled"
               @click="switchTab('register')"
               class="flex-1 flex items-center justify-center gap-2 py-3.5 text-sm font-bold transition-all duration-200 cursor-pointer select-none relative"
               :style="{
@@ -468,6 +488,7 @@ const codeCooldownText = computed(() =>
                 </label>
                 <button
                   type="button"
+                  tabindex="-1"
                   @click="switchTab('forgot')"
                   class="text-[11px] font-bold cursor-pointer hover:underline transition-all"
                   :style="{ color: 'var(--accent)' }"

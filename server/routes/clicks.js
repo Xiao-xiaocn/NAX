@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import pool from '../db.js'
+import { optionalAuth } from '../middleware/auth.js'
 
 const router = Router()
 
@@ -16,7 +17,7 @@ function getClientIP(req) {
 
 // ── POST /api/clicks ──────────────────────────────
 
-router.post('/', async (req, res) => {
+router.post('/', optionalAuth, async (req, res) => {
   try {
     const { link_id } = req.body
 
@@ -26,10 +27,11 @@ router.post('/', async (req, res) => {
 
     const ip = getClientIP(req)
     const userAgent = (req.headers['user-agent'] || '').slice(0, 512)
+    const userId = req.user?.id || null
 
     await pool.query(
-      'INSERT INTO clicks (link_id, ip_address, user_agent) VALUES (?, ?, ?)',
-      [link_id, ip, userAgent],
+      'INSERT INTO clicks (link_id, user_id, ip_address, user_agent) VALUES (?, ?, ?, ?)',
+      [link_id, userId, ip, userAgent],
     )
 
     res.status(201).json({ ok: true })
@@ -70,6 +72,28 @@ router.get('/stats', async (req, res) => {
     })
   } catch (err) {
     console.error('[clicks/stats]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── GET /api/clicks/settings/public ──────────────
+// Public: get leaderboard visibility setting (no auth needed)
+
+router.get('/settings/public', async (_req, res) => {
+  try {
+    const [rows] = await pool.query(
+      "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('leaderboard_visibility', 'registration_enabled')"
+    )
+    const settings = {}
+    for (const r of rows) {
+      settings[r.setting_key] = r.setting_value
+    }
+    res.json({
+      leaderboard_visibility: settings.leaderboard_visibility || 'public',
+      registration_enabled: settings.registration_enabled !== 'false',
+    })
+  } catch (err) {
+    console.error('[clicks/settings/public]', err)
     res.status(500).json({ error: '服务器内部错误' })
   }
 })

@@ -53,6 +53,17 @@ export function requireAuth(req, res, next) {
   next()
 }
 
+// ── Middleware: optional auth (no rejection) ────────
+
+export function optionalAuth(req, _res, next) {
+  const authHeader = req.headers.authorization
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const user = getUserByToken(authHeader.slice(7))
+    if (user) req.user = user
+  }
+  next()
+}
+
 // ── Middleware: require admin ─────────────────────
 
 export async function requireAdmin(req, res, next) {

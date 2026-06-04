@@ -2,26 +2,82 @@ import nodemailer from 'nodemailer'
 
 /**
  * Create a mail transporter.
- * In production, configure SMTP_* env vars.
- * In development, codes are logged to console and the transporter is a stub.
+ * Configuration priority: DB settings > env vars > dev stub.
+ * In development (NODE_ENV !== 'production'), codes are logged to console
+ * and the transporter is a stub unless SMTP is explicitly configured.
  */
 
 const isProduction = process.env.NODE_ENV === 'production'
 
 let transporter = null
+let cachedSettings = null
 
-function getTransporter() {
-  if (transporter) return transporter
+/**
+ * Load SMTP settings from the database.
+ * Returns an object with smtp_* keys, or empty object if none found.
+ */
+async function loadDBSettings() {
+  try {
+    // Dynamic import to avoid circular dependency
+    const { default: pool } = await import('./db.js')
+    const [rows] = await pool.query(
+      "SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'smtp_%'"
+    )
+    const settings = {}
+    for (const r of rows) {
+      settings[r.setting_key] = r.setting_value
+    }
+    return settings
+  } catch {
+    return {}
+  }
+}
 
-  if (isProduction && process.env.SMTP_HOST) {
+/**
+ * Reset the cached transporter so it's re-created on next send.
+ */
+export function resetTransporter() {
+  transporter = null
+  cachedSettings = null
+}
+
+/**
+ * Get (or create) the mail transporter.
+ * Reads SMTP config from DB first, then env vars as fallback.
+ */
+async function getTransporter() {
+  // Load DB settings (cached until reset)
+  if (cachedSettings === null) {
+    cachedSettings = await loadDBSettings()
+  }
+
+  const dbConfig = cachedSettings || {}
+
+  // Determine effective SMTP config: DB > env > null
+  const host = dbConfig.smtp_host || process.env.SMTP_HOST || ''
+  const port = parseInt(dbConfig.smtp_port || process.env.SMTP_PORT || '587', 10)
+  const secure = (dbConfig.smtp_secure || process.env.SMTP_SECURE || 'false') === 'true'
+  const user = dbConfig.smtp_user || process.env.SMTP_USER || ''
+  const pass = dbConfig.smtp_pass || process.env.SMTP_PASS || ''
+  const from = dbConfig.smtp_from || process.env.SMTP_FROM || '"NAX 导航站" <noreply@nax-nav.local>'
+
+  // Return cached transporter if config hasn't changed
+  if (transporter) return { transporter, from }
+
+  if (isProduction && host) {
     transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: parseInt(process.env.SMTP_PORT || '587', 10),
-      secure: process.env.SMTP_SECURE === 'true',
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
+      host,
+      port,
+      secure,
+      auth: { user, pass },
+    })
+  } else if (host) {
+    // Non-production but SMTP configured — use real transporter
+    transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      auth: { user, pass },
     })
   } else {
     // Dev stub — just logs to console
@@ -45,14 +101,14 @@ function getTransporter() {
       },
     }
   }
-  return transporter
+  return { transporter, from }
 }
 
 /**
  * Send a verification code email.
  */
 export async function sendVerificationEmail(email, code, type = 'register') {
-  const t = getTransporter()
+  const { transporter: t, from } = await getTransporter()
   const label = type === 'register' ? '注册' : '密码重置'
   const action = type === 'register' ? '完成账户注册' : '重置您的密码'
 
@@ -115,7 +171,7 @@ export async function sendVerificationEmail(email, code, type = 'register') {
 —— NAX 极客全栈导航站 · 安全认证系统`
 
   return t.sendMail({
-    from: process.env.SMTP_FROM || '"NAX 导航站" <noreply@nax-nav.local>',
+    from,
     to: email,
     subject: `【NAX】${label}验证码 — ${code}`,
     text,

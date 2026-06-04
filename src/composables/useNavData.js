@@ -127,6 +127,48 @@ async function reorderLinks(categoryId, orderedIds) {
   return null
 }
 
+// ── User-scoped mutations (for homepage edit mode) ──
+
+async function createMyCategory(cat) {
+  await apiFetch('/my/categories', { method: 'POST', body: JSON.stringify(cat) })
+  await fetchNavData()
+  return null
+}
+
+async function updateMyCategory(id, updates) {
+  await apiFetch(`/my/categories/${encodeURIComponent(id)}`, {
+    method: 'PUT', body: JSON.stringify(updates),
+  })
+  await fetchNavData()
+  return null
+}
+
+async function deleteMyCategory(id) {
+  await apiFetch(`/my/categories/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  await fetchNavData()
+  return null
+}
+
+async function createMyLink(link) {
+  await apiFetch('/my/links', { method: 'POST', body: JSON.stringify(link) })
+  await fetchNavData()
+  return null
+}
+
+async function updateMyLink(id, updates) {
+  await apiFetch(`/my/links/${encodeURIComponent(id)}`, {
+    method: 'PUT', body: JSON.stringify(updates),
+  })
+  await fetchNavData()
+  return null
+}
+
+async function deleteMyLink(id) {
+  await apiFetch(`/my/links/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  await fetchNavData()
+  return null
+}
+
 // ── Import / Export / Seed ──
 
 async function exportData() {
@@ -137,12 +179,6 @@ async function importData(data, mode = 'replace') {
   const result = await apiFetch('/import', {
     method: 'POST', body: JSON.stringify({ data, mode }),
   })
-  await fetchNavData()
-  return result
-}
-
-async function seedData() {
-  const result = await apiFetch('/seed', { method: 'POST' })
   await fetchNavData()
   return result
 }
@@ -169,6 +205,12 @@ export function useNavData() {
     reorderLinks,
     exportData,
     importData,
-    seedData,
+    // User mutations (homepage edit mode)
+    createMyCategory,
+    updateMyCategory,
+    deleteMyCategory,
+    createMyLink,
+    updateMyLink,
+    deleteMyLink,
   }
 }

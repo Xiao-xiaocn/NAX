@@ -30,3 +30,4 @@ npm-debug.log*
 
 # Claude 相关（你的需求）
 .claude/
+CLAUDE.md

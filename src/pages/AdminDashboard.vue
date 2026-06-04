@@ -3,10 +3,13 @@ import { ref, onMounted, computed, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ArrowLeft, Users, MousePointerClick, Globe, TrendingUp,
-  Trash2, Shield, Crown, BarChart3, Calendar, Clock,
+  Trash2, Shield, Crown, BarChart3, Calendar,
   RefreshCw, Search, Loader2, AlertTriangle, Layout,
+  Save, EyeOff, Globe2, Lock, Settings,
+  Mail, Server, UserPlus, UserX,
 } from '@lucide/vue'
 import NavEditorTab from '../components/admin/NavEditorTab.vue'
+import PermissionsTab from '../components/admin/PermissionsTab.vue'
 
 const router = useRouter()
 const auth = inject('auth', null)
@@ -17,11 +20,21 @@ const users = ref([])
 const clicks = ref([])
 const loading = ref(true)
 const error = ref('')
+const activeTab = ref('overview') // overview | nav | users | permissions | clicks
 const enrichLoading = ref(false)
 const enrichMessage = ref('')
-const activeTab = ref('overview') // overview | users | clicks
 const userSearch = ref('')
 const clickLinkFilter = ref('')
+const leaderboardVisibility = ref('public')
+const registrationEnabled = ref(true)
+const smtpHost = ref('')
+const smtpPort = ref('587')
+const smtpSecure = ref(false)
+const smtpUser = ref('')
+const smtpPass = ref('')
+const smtpFrom = ref('')
+const savingSettings = ref(false)
+const settingsToast = ref('')
 
 // ── Computed ───────────────────────────────────
 
@@ -39,7 +52,11 @@ const filteredUsers = computed(() => {
   )
 })
 
-const filteredClicks = computed(() => clicks.value)
+const filteredClicks = computed(() => {
+  if (!clickLinkFilter.value) return clicks.value
+  const q = clickLinkFilter.value.toLowerCase()
+  return clicks.value.filter(c => c.link_id.toLowerCase().includes(q))
+})
 
 // ── Methods ────────────────────────────────────
 
@@ -56,10 +73,11 @@ async function fetchAll() {
       } catch {}
     }
 
-    const [aRes, uRes, cRes] = await Promise.all([
+    const [aRes, uRes, cRes, sRes] = await Promise.all([
       fetch('/api/admin/analytics', { headers }),
       fetch('/api/admin/users', { headers }),
       fetch('/api/admin/clicks?limit=100', { headers }),
+      fetch('/api/admin/settings', { headers }),
     ])
 
     if (aRes.status === 401 || aRes.status === 403) {
@@ -77,6 +95,19 @@ async function fetchAll() {
     users.value = uData.users || []
     const cData = await cRes.json()
     clicks.value = cData.clicks || []
+
+    if (sRes.ok) {
+      const sData = await sRes.json()
+      const s = sData.settings || {}
+      leaderboardVisibility.value = s.leaderboard_visibility || 'public'
+      registrationEnabled.value = s.registration_enabled !== 'false'
+      smtpHost.value = s.smtp_host || ''
+      smtpPort.value = s.smtp_port || '587'
+      smtpSecure.value = s.smtp_secure === 'true'
+      smtpUser.value = s.smtp_user || ''
+      smtpPass.value = s.smtp_pass || ''
+      smtpFrom.value = s.smtp_from || ''
+    }
   } catch (err) {
     error.value = err.message
     console.error('[AdminDashboard]', err)
@@ -96,12 +127,44 @@ async function enrichCountries() {
     })
     const data = await res.json()
     enrichMessage.value = data.message
-    // Refresh analytics to get updated country data
     await fetchAll()
   } catch (err) {
     enrichMessage.value = '解析失败: ' + err.message
   } finally {
     enrichLoading.value = false
+  }
+}
+
+async function saveAllSettings() {
+  savingSettings.value = true
+  settingsToast.value = ''
+  try {
+    const token = localStorage.getItem('nax-session')
+    const s = token ? JSON.parse(token) : null
+    const res = await fetch('/api/admin/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(s?.token ? { Authorization: `Bearer ${s.token}` } : {}),
+      },
+      body: JSON.stringify({
+        leaderboard_visibility: leaderboardVisibility.value,
+        registration_enabled: registrationEnabled.value,
+        smtp_host: smtpHost.value,
+        smtp_port: smtpPort.value,
+        smtp_secure: smtpSecure.value,
+        smtp_user: smtpUser.value,
+        smtp_pass: smtpPass.value,
+        smtp_from: smtpFrom.value,
+      }),
+    })
+    if (!res.ok) throw new Error('保存失败')
+    settingsToast.value = '设置已保存'
+    setTimeout(() => { settingsToast.value = '' }, 2000)
+  } catch (err) {
+    settingsToast.value = '保存失败: ' + err.message
+  } finally {
+    savingSettings.value = false
   }
 }
 
@@ -138,7 +201,6 @@ async function promoteUser(id) {
       alert(data.error || '操作失败')
       return
     }
-    // Update local state
     const user = users.value.find((u) => u.id === id)
     if (user) user.is_admin = 1
   } catch (err) {
@@ -162,7 +224,6 @@ function formatDateShort(d) {
   return new Date(d).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
 }
 
-// Bar width helper for link stats
 const maxLinkCount = computed(() => {
   if (linkStats.value.length === 0) return 1
   return linkStats.value[0]?.count || 1
@@ -201,10 +262,7 @@ onMounted(fetchAll)
       <button
         @click="goHome"
         class="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200"
-        :style="{
-          backgroundColor: 'var(--btn-secondary-bg)',
-          color: 'var(--btn-secondary-text)',
-        }"
+        :style="{ backgroundColor: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-text)' }"
       >
         返回首页
       </button>
@@ -230,16 +288,12 @@ onMounted(fetchAll)
             </h1>
           </div>
         </div>
-
         <div class="flex items-center gap-2">
           <button
             @click="enrichCountries"
             :disabled="enrichLoading"
             class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200 disabled:opacity-50"
-            :style="{
-              backgroundColor: 'var(--btn-secondary-bg)',
-              color: 'var(--btn-secondary-text)',
-            }"
+            :style="{ backgroundColor: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-text)' }"
           >
             <RefreshCw :size="12" :stroke-width="2" :class="{ 'animate-spin': enrichLoading }" />
             IP 解析
@@ -251,10 +305,7 @@ onMounted(fetchAll)
       <div
         v-if="enrichMessage"
         class="text-xs px-3 py-2 rounded-lg"
-        :style="{
-          backgroundColor: 'var(--accent-soft)',
-          color: 'var(--accent)',
-        }"
+        :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }"
       >
         {{ enrichMessage }}
       </div>
@@ -266,7 +317,9 @@ onMounted(fetchAll)
             { id: 'overview', label: '概览', icon: BarChart3 },
             { id: 'nav', label: '导航编辑', icon: Layout },
             { id: 'users', label: '用户', icon: Users },
+            { id: 'permissions', label: '权限', icon: Shield },
             { id: 'clicks', label: '点击记录', icon: MousePointerClick },
+            { id: 'settings', label: '站点设置', icon: Settings },
           ]"
           :key="tab.id"
           @click="activeTab = tab.id"
@@ -282,14 +335,17 @@ onMounted(fetchAll)
         </button>
       </div>
 
-      <!-- ═══════ NAV EDITOR TAB ═══════ -->
-      <template v-if="activeTab === 'nav'">
-        <NavEditorTab />
-      </template>
-
-      <!-- ═══════ OVERVIEW TAB ═══════ -->
+      <!-- ═══════════ OVERVIEW TAB ═══════════ -->
       <template v-if="activeTab === 'overview'">
-        <!-- ── Stats Cards ── -->
+      <section>
+        <div class="flex items-center gap-2 mb-4">
+          <BarChart3 :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+            数据概览
+          </h2>
+        </div>
+
+        <!-- Stats Cards -->
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <div
             v-for="stat in [
@@ -301,177 +357,106 @@ onMounted(fetchAll)
             ]"
             :key="stat.label"
             class="p-4 rounded-[var(--radius-lg)] border transition-all duration-300"
-            :style="{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-card)',
-              boxShadow: 'var(--shadow-card)',
-            }"
+            :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }"
           >
             <div class="flex items-center gap-2 mb-2">
               <component :is="stat.icon" :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-              <span class="text-[10px] font-semibold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-                {{ stat.label }}
-              </span>
+              <span class="text-[10px] font-semibold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">{{ stat.label }}</span>
             </div>
-            <p class="text-2xl font-black tabular-nums" :style="{ color: 'var(--text-primary)' }">
-              {{ stat.value }}
-            </p>
+            <p class="text-2xl font-black tabular-nums" :style="{ color: 'var(--text-primary)' }">{{ stat.value }}</p>
           </div>
         </div>
 
-        <!-- ── Charts Grid ── -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Charts Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5">
           <!-- Link ranking -->
-          <div
-            class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-            :style="{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-card)',
-              boxShadow: 'var(--shadow-card)',
-            }"
-          >
-            <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
-              🔗 链接点击排行
-            </h3>
-            <div v-if="linkStats.length === 0" class="text-xs" :style="{ color: 'var(--text-muted)' }">
-              暂无点击数据
-            </div>
+          <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+            :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+            <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🔗 链接点击排行</h3>
+            <div v-if="linkStats.length === 0" class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无点击数据</div>
             <div v-else class="space-y-2.5">
-              <div
-                v-for="(item, i) in linkStats.slice(0, 15)"
-                :key="item.link_id"
-                class="flex items-center gap-3"
-              >
-                <span class="w-5 text-right text-[10px] font-mono font-bold tabular-nums" :style="{ color: i < 3 ? 'var(--accent)' : 'var(--text-muted)' }">
-                  #{{ i + 1 }}
-                </span>
-                <span class="text-xs font-medium truncate flex-1 min-w-0" :style="{ color: 'var(--text-primary)' }">
-                  {{ item.link_id }}
-                </span>
+              <div v-for="(item, i) in linkStats.slice(0, 15)" :key="item.link_id" class="flex items-center gap-3">
+                <span class="w-5 text-right text-[10px] font-mono font-bold tabular-nums" :style="{ color: i < 3 ? 'var(--accent)' : 'var(--text-muted)' }">#{{ i + 1 }}</span>
+                <span class="text-xs font-medium truncate flex-1 min-w-0" :style="{ color: 'var(--text-primary)' }">{{ item.link_id }}</span>
                 <div class="flex-1 max-w-[120px] h-5 rounded-md relative overflow-hidden" :style="{ backgroundColor: 'var(--bg-badge)' }">
-                  <div
-                    class="absolute inset-y-0 left-0 rounded-md transition-all duration-500"
-                    :style="{
-                      width: Math.round((item.count / maxLinkCount) * 100) + '%',
-                      backgroundColor: i < 3 ? 'var(--accent)' : 'var(--text-muted)',
-                      opacity: i < 3 ? 0.8 : 0.35,
-                    }"
-                  ></div>
+                  <div class="absolute inset-y-0 left-0 rounded-md transition-all duration-500"
+                    :style="{ width: Math.round((item.count / maxLinkCount) * 100) + '%', backgroundColor: i < 3 ? 'var(--accent)' : 'var(--text-muted)', opacity: i < 3 ? 0.8 : 0.35 }"></div>
                 </div>
-                <span class="text-[11px] font-mono font-bold tabular-nums w-12 text-right" :style="{ color: 'var(--text-secondary)' }">
-                  {{ item.count }}
-                </span>
+                <span class="text-[11px] font-mono font-bold tabular-nums w-12 text-right" :style="{ color: 'var(--text-secondary)' }">{{ item.count }}</span>
               </div>
             </div>
           </div>
 
           <!-- Country distribution -->
-          <div
-            class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-            :style="{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-card)',
-              boxShadow: 'var(--shadow-card)',
-            }"
-          >
-            <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
-              🌍 访问者国家/地区分布
-            </h3>
+          <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+            :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+            <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🌍 访问者国家/地区分布</h3>
             <div v-if="countryDist.length === 0" class="space-y-2">
-              <p class="text-xs" :style="{ color: 'var(--text-muted)' }">
-                暂无国家数据 — 点击 "IP 解析" 按钮解析访问者IP
-              </p>
+              <p class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无国家数据 — 点击 "IP 解析" 按钮解析访问者IP</p>
             </div>
             <div v-else class="space-y-2.5">
-              <div
-                v-for="(item, i) in countryDist"
-                :key="item.country"
-                class="flex items-center gap-3"
-              >
-                <span class="text-xs font-medium truncate w-20" :style="{ color: 'var(--text-primary)' }">
-                  {{ item.country }}
-                </span>
+              <div v-for="(item, i) in countryDist" :key="item.country" class="flex items-center gap-3">
+                <span class="text-xs font-medium truncate w-20" :style="{ color: 'var(--text-primary)' }">{{ item.country }}</span>
                 <div class="flex-1 h-5 rounded-md relative overflow-hidden" :style="{ backgroundColor: 'var(--bg-badge)' }">
-                  <div
-                    class="absolute inset-y-0 left-0 rounded-md transition-all duration-500"
-                    :style="{
-                      width: Math.round((item.count / maxCountryCount) * 100) + '%',
-                      backgroundColor: 'var(--accent)',
-                      opacity: 0.15 + (i < 5 ? 0.55 - i * 0.08 : 0.08),
-                    }"
-                  ></div>
+                  <div class="absolute inset-y-0 left-0 rounded-md transition-all duration-500"
+                    :style="{ width: Math.round((item.count / maxCountryCount) * 100) + '%', backgroundColor: 'var(--accent)', opacity: 0.15 + (i < 5 ? 0.55 - i * 0.08 : 0.08) }"></div>
                 </div>
-                <span class="text-[11px] font-mono font-bold tabular-nums w-12 text-right" :style="{ color: 'var(--text-secondary)' }">
-                  {{ item.count }}
-                </span>
+                <span class="text-[11px] font-mono font-bold tabular-nums w-12 text-right" :style="{ color: 'var(--text-secondary)' }">{{ item.count }}</span>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- ── Daily Timeline ── -->
-        <div
-          class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{
-            backgroundColor: 'var(--bg-card)',
-            borderColor: 'var(--border-card)',
-            boxShadow: 'var(--shadow-card)',
-          }"
-        >
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
-            📊 7日点击趋势
-          </h3>
-          <div v-if="dailyTimeline.length === 0" class="text-xs" :style="{ color: 'var(--text-muted)' }">
-            暂无数据
-          </div>
+        <!-- Daily Timeline -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4 mt-5"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">📊 7日点击趋势</h3>
+          <div v-if="dailyTimeline.length === 0" class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无数据</div>
           <div v-else class="flex items-end gap-1.5 sm:gap-2 h-32">
-            <div
-              v-for="(day, i) in dailyTimeline"
-              :key="day.date"
-              class="flex-1 flex flex-col items-center gap-1.5 min-w-0"
-            >
-              <span class="text-[10px] font-mono tabular-nums font-semibold" :style="{ color: day.count > 0 ? 'var(--text-secondary)' : 'var(--text-muted)' }">
-                {{ day.count }}
-              </span>
-              <div
-                class="w-full rounded-t-md transition-all duration-500 min-h-[2px]"
-                :style="{
-                  height: Math.max(2, Math.round((day.count / maxDailyCount) * 100)) + '%',
-                  backgroundColor: day.count > 0 ? 'var(--accent)' : 'var(--border-color)',
-                  opacity: day.count > 0 ? 0.7 : 0.3,
-                }"
-              ></div>
-              <span class="text-[9px] font-medium whitespace-nowrap" :style="{ color: 'var(--text-muted)' }">
-                {{ formatDateShort(day.date) }}
-              </span>
+            <div v-for="(day, i) in dailyTimeline" :key="day.date" class="flex-1 flex flex-col items-center gap-1.5 min-w-0">
+              <span class="text-[10px] font-mono tabular-nums font-semibold" :style="{ color: day.count > 0 ? 'var(--text-secondary)' : 'var(--text-muted)' }">{{ day.count }}</span>
+              <div class="w-full rounded-t-md transition-all duration-500 min-h-[2px]"
+                :style="{ height: Math.max(2, Math.round((day.count / maxDailyCount) * 100)) + '%', backgroundColor: day.count > 0 ? 'var(--accent)' : 'var(--border-color)', opacity: day.count > 0 ? 0.7 : 0.3 }"></div>
+              <span class="text-[9px] font-medium whitespace-nowrap" :style="{ color: 'var(--text-muted)' }">{{ formatDateShort(day.date) }}</span>
             </div>
           </div>
         </div>
+      </section>
       </template>
 
-      <!-- ═══════ USERS TAB ═══════ -->
+      <!-- ═══════════ NAV EDITOR TAB ═══════════ -->
+      <template v-if="activeTab === 'nav'">
+      <section>
+        <div class="flex items-center gap-2 mb-4 mt-8">
+          <Layout :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+            导航编辑
+          </h2>
+        </div>
+        <NavEditorTab />
+      </section>
+
+      </template>
+
+      <!-- ═══════════ USERS TAB ═══════════ -->
       <template v-if="activeTab === 'users'">
-        <!-- Search -->
-        <div class="flex items-center gap-2 px-3 py-2 rounded-lg border w-full max-w-sm"
-          :style="{
-            backgroundColor: 'var(--bg-input)',
-            borderColor: 'var(--border-input)',
-          }"
-        >
-          <Search :size="13" :stroke-width="1.5" :color="'var(--text-muted)'" />
-          <input
-            v-model="userSearch"
-            type="text"
-            placeholder="搜索用户名或邮箱..."
-            class="flex-1 bg-transparent outline-none text-xs"
-            :style="{ color: 'var(--text-primary)' }"
-          />
+      <section class="mt-8">
+        <div class="flex items-center gap-2 mb-4">
+          <Users :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+            用户管理
+          </h2>
         </div>
 
-        <!-- Users table -->
-        <div class="overflow-x-auto rounded-[var(--radius-lg)] border"
-          :style="{ borderColor: 'var(--border-card)' }"
-        >
+        <div class="flex items-center gap-2 px-3 py-2 rounded-lg border w-full max-w-sm mb-3"
+          :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }">
+          <Search :size="13" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <input v-model="userSearch" type="text" placeholder="搜索用户名或邮箱..."
+            class="flex-1 bg-transparent outline-none text-xs"
+            :style="{ color: 'var(--text-primary)' }" />
+        </div>
+
+        <div class="overflow-x-auto rounded-[var(--radius-lg)] border" :style="{ borderColor: 'var(--border-card)' }">
           <table class="w-full text-left text-xs">
             <thead :style="{ backgroundColor: 'var(--bg-badge)' }">
               <tr>
@@ -484,49 +469,28 @@ onMounted(fetchAll)
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="user in filteredUsers"
-                :key="user.id"
-                class="border-t transition-colors duration-150"
-                :style="{ borderColor: 'var(--border-card)' }"
-              >
+              <tr v-for="user in filteredUsers" :key="user.id" class="border-t transition-colors duration-150" :style="{ borderColor: 'var(--border-card)' }">
                 <td class="px-4 py-3 font-mono tabular-nums" :style="{ color: 'var(--text-muted)' }">{{ user.id }}</td>
                 <td class="px-4 py-3 font-semibold" :style="{ color: 'var(--text-primary)' }">{{ user.username }}</td>
                 <td class="px-4 py-3 hidden sm:table-cell" :style="{ color: 'var(--text-secondary)' }">{{ user.email }}</td>
                 <td class="px-4 py-3 hidden md:table-cell">
-                  <span
-                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold"
-                    :style="{
-                      backgroundColor: user.is_admin ? 'var(--accent-soft)' : 'var(--bg-badge)',
-                      color: user.is_admin ? 'var(--accent)' : 'var(--text-muted)',
-                    }"
-                  >
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold"
+                    :style="{ backgroundColor: user.is_admin ? 'var(--accent-soft)' : 'var(--bg-badge)', color: user.is_admin ? 'var(--accent)' : 'var(--text-muted)' }">
                     <Crown v-if="user.is_admin" :size="10" :stroke-width="2" />
                     {{ user.is_admin ? '管理员' : '用户' }}
                   </span>
                 </td>
-                <td class="px-4 py-3 hidden md:table-cell" :style="{ color: 'var(--text-muted)' }">
-                  {{ formatDate(user.created_at) }}
-                </td>
+                <td class="px-4 py-3 hidden md:table-cell" :style="{ color: 'var(--text-muted)' }">{{ formatDate(user.created_at) }}</td>
                 <td class="px-4 py-3 text-right">
                   <div class="flex items-center justify-end gap-1">
-                    <button
-                      v-if="!user.is_admin"
-                      @click="promoteUser(user.id)"
+                    <button v-if="!user.is_admin" @click="promoteUser(user.id)"
                       class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
-                      :style="{ color: 'var(--accent)' }"
-                      :aria-label="`提升 ${user.username} 为管理员`"
-                      title="提升为管理员"
-                    >
+                      :style="{ color: 'var(--accent)' }" :title="`提升 ${user.username} 为管理员`">
                       <Shield :size="14" :stroke-width="1.5" />
                     </button>
-                    <button
-                      @click="deleteUser(user.id, user.username)"
+                    <button @click="deleteUser(user.id, user.username)"
                       class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
-                      :style="{ color: '#EF4444' }"
-                      :aria-label="`删除 ${user.username}`"
-                      title="删除用户"
-                    >
+                      :style="{ color: '#EF4444' }" :title="`删除 ${user.username}`">
                       <Trash2 :size="14" :stroke-width="1.5" />
                     </button>
                   </div>
@@ -534,21 +498,45 @@ onMounted(fetchAll)
               </tr>
             </tbody>
           </table>
-          <div
-            v-if="filteredUsers.length === 0"
-            class="px-4 py-8 text-center text-xs"
-            :style="{ color: 'var(--text-muted)' }"
-          >
+          <div v-if="filteredUsers.length === 0" class="px-4 py-8 text-center text-xs" :style="{ color: 'var(--text-muted)' }">
             {{ userSearch ? '无匹配用户' : '暂无用户' }}
           </div>
         </div>
+      </section>
       </template>
 
-      <!-- ═══════ CLICKS TAB ═══════ -->
+      <!-- ═══════════ PERMISSIONS TAB ═══════════ -->
+      <template v-if="activeTab === 'permissions'">
+      <section class="mt-8">
+        <div class="flex items-center gap-2 mb-4">
+          <Shield :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+            用户权限
+          </h2>
+        </div>
+        <PermissionsTab />
+      </section>
+      </template>
+
+      <!-- ═══════════ CLICKS TAB ═══════════ -->
       <template v-if="activeTab === 'clicks'">
-        <div class="overflow-x-auto rounded-[var(--radius-lg)] border"
-          :style="{ borderColor: 'var(--border-card)' }"
-        >
+      <section class="mt-8">
+        <div class="flex items-center gap-2 mb-4">
+          <MousePointerClick :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+            点击记录
+          </h2>
+        </div>
+
+        <div class="flex items-center gap-2 px-3 py-2 rounded-lg border w-full max-w-sm mb-3"
+          :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }">
+          <Search :size="13" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <input v-model="clickLinkFilter" type="text" placeholder="按链接 ID 筛选..."
+            class="flex-1 bg-transparent outline-none text-xs"
+            :style="{ color: 'var(--text-primary)' }" />
+        </div>
+
+        <div class="overflow-x-auto rounded-[var(--radius-lg)] border" :style="{ borderColor: 'var(--border-card)' }">
           <table class="w-full text-left text-xs">
             <thead :style="{ backgroundColor: 'var(--bg-badge)' }">
               <tr>
@@ -561,46 +549,143 @@ onMounted(fetchAll)
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="click in filteredClicks"
-                :key="click.id"
-                class="border-t transition-colors duration-150"
-                :style="{ borderColor: 'var(--border-card)' }"
-              >
+              <tr v-for="click in filteredClicks" :key="click.id" class="border-t transition-colors duration-150" :style="{ borderColor: 'var(--border-card)' }">
                 <td class="px-4 py-2.5 font-mono tabular-nums" :style="{ color: 'var(--text-muted)' }">{{ click.id }}</td>
-                <td class="px-4 py-2.5 font-semibold max-w-[120px] truncate" :style="{ color: 'var(--text-primary)' }">
-                  {{ click.link_id }}
-                </td>
-                <td class="px-4 py-2.5 font-mono text-[11px]" :style="{ color: 'var(--text-secondary)' }">
-                  {{ click.ip_address }}
-                </td>
+                <td class="px-4 py-2.5 font-semibold max-w-[120px] truncate" :style="{ color: 'var(--text-primary)' }">{{ click.link_id }}</td>
+                <td class="px-4 py-2.5 font-mono text-[11px]" :style="{ color: 'var(--text-secondary)' }">{{ click.ip_address }}</td>
                 <td class="px-4 py-2.5">
-                  <span
-                    v-if="click.country"
-                    class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                    :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }"
-                  >
-                    {{ click.country }}
-                  </span>
+                  <span v-if="click.country" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                    :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }">{{ click.country }}</span>
                   <span v-else class="text-[10px]" :style="{ color: 'var(--text-muted)' }">—</span>
                 </td>
                 <td class="px-4 py-2.5 hidden lg:table-cell max-w-[200px] truncate text-[10px]" :style="{ color: 'var(--text-muted)' }">
                   {{ click.user_agent?.slice(0, 60) }}{{ click.user_agent?.length > 60 ? '...' : '' }}
                 </td>
-                <td class="px-4 py-2.5 whitespace-nowrap" :style="{ color: 'var(--text-muted)' }">
-                  {{ formatDate(click.created_at) }}
-                </td>
+                <td class="px-4 py-2.5 whitespace-nowrap" :style="{ color: 'var(--text-muted)' }">{{ formatDate(click.created_at) }}</td>
               </tr>
             </tbody>
           </table>
-          <div
-            v-if="filteredClicks.length === 0"
-            class="px-4 py-8 text-center text-xs"
-            :style="{ color: 'var(--text-muted)' }"
-          >
+          <div v-if="filteredClicks.length === 0" class="px-4 py-8 text-center text-xs" :style="{ color: 'var(--text-muted)' }">
             暂无点击记录
           </div>
         </div>
+      </section>
+      </template>
+
+      <!-- ═══════════ SETTINGS TAB ═══════════ -->
+      <template v-if="activeTab === 'settings'">
+      <section class="space-y-5">
+        <div class="flex items-center gap-2">
+          <Settings :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+            站点设置
+          </h2>
+        </div>
+
+        <!-- Leaderboard -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🏆 点击排行版</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制首页是否展示前8名点击排行版，及其可见范围</p>
+          <div class="flex items-center gap-3 flex-wrap">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="leaderboardVisibility" value="public" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Globe2 :size="13" :stroke-width="1.5" /> 所有人可见</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="leaderboardVisibility" value="admin" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Lock :size="13" :stroke-width="1.5" /> 仅管理员可见</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="leaderboardVisibility" value="off" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 关闭</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Registration Toggle -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">👤 用户注册</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">开启或关闭新用户注册功能。关闭后登录页面将隐藏注册入口。</p>
+          <div class="flex items-center gap-3 flex-wrap">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="registrationEnabled" :value="true" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserPlus :size="13" :stroke-width="1.5" /> 开启注册</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="registrationEnabled" :value="false" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserX :size="13" :stroke-width="1.5" /> 关闭注册</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- SMTP Config -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">📧 邮件发送服务 (SMTP)</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">配置邮件服务器以发送验证码。留空则使用 .env 环境变量或开发模式（控制台输出验证码）。</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">SMTP 主机</label>
+              <div class="relative">
+                <div class="absolute inset-y-0 left-3 flex items-center pointer-events-none">
+                  <Server :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" />
+                </div>
+                <input v-model="smtpHost" type="text" placeholder="smtp.example.com"
+                  class="w-full pl-8 pr-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                  :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+              </div>
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">端口</label>
+              <input v-model="smtpPort" type="text" placeholder="587"
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">用户名</label>
+              <div class="relative">
+                <div class="absolute inset-y-0 left-3 flex items-center pointer-events-none">
+                  <Mail :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" />
+                </div>
+                <input v-model="smtpUser" type="text" placeholder="user@example.com"
+                  class="w-full pl-8 pr-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                  :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+              </div>
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">密码</label>
+              <input v-model="smtpPass" type="password" placeholder="SMTP 授权密码"
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+            </div>
+            <div class="space-y-1.5 sm:col-span-2">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">发件人地址</label>
+              <input v-model="smtpFrom" type="text" placeholder='"NAX 导航站" <noreply@nax-nav.local>'
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input v-model="smtpSecure" type="checkbox" class="accent-current" />
+                <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">使用 SSL/TLS 加密连接 (secure)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Save button -->
+        <div class="flex items-center gap-3">
+          <button @click="saveAllSettings" :disabled="savingSettings"
+            class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
+            :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }">
+            <Save :size="12" :stroke-width="2" />
+            {{ savingSettings ? '保存中...' : '保存所有设置' }}
+          </button>
+          <span v-if="settingsToast" class="text-[11px] font-semibold" :style="{ color: settingsToast.includes('失败') ? '#EF4444' : '#22C55E' }">{{ settingsToast }}</span>
+        </div>
+      </section>
       </template>
     </template>
   </div>

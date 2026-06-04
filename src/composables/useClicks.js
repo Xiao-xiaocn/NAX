@@ -53,10 +53,17 @@ export function useClicks() {
       [linkId]: (linkStats.value[linkId] || 0) + 1,
     }
 
+    // Get auth headers for user tracking
+    const headers = { 'Content-Type': 'application/json' }
+    try {
+      const s = JSON.parse(localStorage.getItem('nax-session') || 'null')
+      if (s?.token) headers.Authorization = `Bearer ${s.token}`
+    } catch {}
+
     // Send to server asynchronously
     fetch(`${API_BASE}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ link_id: linkId }),
     }).catch((err) => {
       console.warn('[useClicks] Failed to record click:', err.message)
