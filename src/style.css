@@ -1,0 +1,319 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================
+   Theme: Apple Minimal (Default)
+   ============================================ */
+:root,
+[data-theme="apple"] {
+  --bg-primary: #F5F5F7;
+  --bg-secondary: #FAFAFA;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #FCFCFC;
+  --bg-input: #FFFFFF;
+  --bg-input-focus: #FFFFFF;
+  --bg-badge: rgba(0, 0, 0, 0.04);
+  --bg-overlay: rgba(255, 255, 255, 0.72);
+
+  --text-primary: #1D1D1F;
+  --text-secondary: #515154;
+  --text-muted: #86868B;
+  --text-placeholder: #A1A1A6;
+  --text-inverse: #F5F5F7;
+
+  --border-color: #E5E5E7;
+  --border-input: #D2D2D7;
+  --border-input-focus: #86868B;
+  --border-card: rgba(0, 0, 0, 0.06);
+
+  --accent: #0071E3;
+  --accent-hover: #0077ED;
+  --accent-soft: rgba(0, 113, 227, 0.08);
+  --accent-glow: rgba(0, 113, 227, 0.15);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.07), 0 2px 8px rgba(0, 0, 0, 0.04);
+  --shadow-input: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-input-focus: 0 0 0 3px rgba(0, 113, 227, 0.12), 0 1px 2px rgba(0, 0, 0, 0.04);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  --btn-primary-bg: #1D1D1F;
+  --btn-primary-text: #FFFFFF;
+  --btn-primary-hover: #3A3A3C;
+  --btn-secondary-bg: rgba(0, 0, 0, 0.05);
+  --btn-secondary-text: #1D1D1F;
+  --btn-secondary-hover: rgba(0, 0, 0, 0.08);
+
+  --navbar-bg: rgba(245, 245, 247, 0.72);
+  --navbar-border: rgba(0, 0, 0, 0.06);
+  --navbar-blur: 20px;
+
+  --icon-color: #515154;
+  --divider-color: rgba(0, 0, 0, 0.06);
+
+  --transition-theme: 500ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dot-color: #0071E3;
+  --kbd-bg: rgba(0, 0, 0, 0.05);
+  --kbd-text: #6E6E73;
+  --kbd-border: rgba(0, 0, 0, 0.08);
+}
+
+/* ============================================
+   Theme: Obsidian (Dark Titanium)
+   ============================================ */
+[data-theme="obsidian"] {
+  --bg-primary: #09090B;
+  --bg-secondary: #0F0F12;
+  --bg-card: rgba(24, 24, 27, 0.60);
+  --bg-card-hover: rgba(24, 24, 27, 0.85);
+  --bg-input: rgba(24, 24, 27, 0.70);
+  --bg-input-focus: rgba(24, 24, 27, 0.90);
+  --bg-badge: rgba(255, 255, 255, 0.06);
+  --bg-overlay: rgba(9, 9, 11, 0.72);
+
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --text-placeholder: #52525B;
+  --text-inverse: #09090B;
+
+  --border-color: rgba(255, 255, 255, 0.06);
+  --border-input: rgba(255, 255, 255, 0.10);
+  --border-input-focus: rgba(99, 102, 241, 0.60);
+  --border-card: rgba(255, 255, 255, 0.06);
+
+  --accent: #818CF8;
+  --accent-hover: #A5B4FC;
+  --accent-soft: rgba(99, 102, 241, 0.12);
+  --accent-glow: rgba(99, 102, 241, 0.25);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.20);
+  --shadow-card-hover: 0 12px 28px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-input: 0 1px 2px rgba(0, 0, 0, 0.20);
+  --shadow-input-focus: 0 0 0 2px rgba(99, 102, 241, 0.25), 0 0 20px rgba(99, 102, 241, 0.10);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  --btn-primary-bg: #6366F1;
+  --btn-primary-text: #FFFFFF;
+  --btn-primary-hover: #818CF8;
+  --btn-secondary-bg: rgba(255, 255, 255, 0.08);
+  --btn-secondary-text: #F4F4F5;
+  --btn-secondary-hover: rgba(255, 255, 255, 0.14);
+
+  --navbar-bg: rgba(9, 9, 11, 0.72);
+  --navbar-border: rgba(255, 255, 255, 0.06);
+  --navbar-blur: 20px;
+
+  --icon-color: #A1A1AA;
+  --divider-color: rgba(255, 255, 255, 0.06);
+
+  --transition-theme: 500ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dot-color: #818CF8;
+  --kbd-bg: rgba(255, 255, 255, 0.06);
+  --kbd-text: #A1A1AA;
+  --kbd-border: rgba(255, 255, 255, 0.08);
+}
+
+/* ============================================
+   Theme: Glass Luxury
+   ============================================ */
+[data-theme="glass"] {
+  --bg-primary: #020617;
+  --bg-secondary: #0A0F1E;
+  --bg-card: rgba(255, 255, 255, 0.04);
+  --bg-card-hover: rgba(255, 255, 255, 0.08);
+  --bg-input: rgba(255, 255, 255, 0.06);
+  --bg-input-focus: rgba(255, 255, 255, 0.10);
+  --bg-badge: rgba(255, 255, 255, 0.06);
+  --bg-overlay: rgba(2, 6, 23, 0.60);
+
+  --text-primary: #FFFFFF;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --text-placeholder: #64748B;
+  --text-inverse: #020617;
+
+  --border-color: rgba(255, 255, 255, 0.08);
+  --border-input: rgba(255, 255, 255, 0.12);
+  --border-input-focus: rgba(255, 255, 255, 0.30);
+  --border-card: rgba(255, 255, 255, 0.06);
+
+  --accent: #E879F9;
+  --accent-hover: #F0ABFC;
+  --accent-soft: rgba(232, 121, 249, 0.12);
+  --accent-glow: rgba(232, 121, 249, 0.20);
+
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.25);
+  --shadow-card-hover: 0 12px 32px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-input: 0 4px 16px rgba(0, 0, 0, 0.25);
+  --shadow-input-focus: 0 0 0 2px rgba(232, 121, 249, 0.25), 0 0 30px rgba(232, 121, 249, 0.10);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  --btn-primary-bg: linear-gradient(135deg, #EC4899, #8B5CF6);
+  --btn-primary-text: #FFFFFF;
+  --btn-primary-hover: linear-gradient(135deg, #F472B6, #A78BFA);
+  --btn-secondary-bg: rgba(255, 255, 255, 0.06);
+  --btn-secondary-text: #FFFFFF;
+  --btn-secondary-hover: rgba(255, 255, 255, 0.12);
+
+  --navbar-bg: rgba(2, 6, 23, 0.55);
+  --navbar-border: rgba(255, 255, 255, 0.06);
+  --navbar-blur: 24px;
+
+  --icon-color: #CBD5E1;
+  --divider-color: rgba(255, 255, 255, 0.06);
+
+  --transition-theme: 500ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dot-color: #E879F9;
+  --kbd-bg: rgba(255, 255, 255, 0.06);
+  --kbd-text: #CBD5E1;
+  --kbd-border: rgba(255, 255, 255, 0.08);
+}
+
+/* ============================================
+   Theme: Neo-Brutalism
+   ============================================ */
+[data-theme="brutal"] {
+  --bg-primary: #FFFDF4;
+  --bg-secondary: #FFF9E6;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #FFFBEB;
+  --bg-input: #FFFFFF;
+  --bg-input-focus: #FFFFFF;
+  --bg-badge: #FFDE4D;
+  --bg-overlay: rgba(255, 253, 244, 0.90);
+
+  --text-primary: #000000;
+  --text-secondary: #2D2D2D;
+  --text-muted: #5C5C5C;
+  --text-placeholder: #8C8C8C;
+  --text-inverse: #FFFDF4;
+
+  --border-color: #000000;
+  --border-input: #000000;
+  --border-input-focus: #000000;
+  --border-card: #000000;
+
+  --accent: #FFDE4D;
+  --accent-hover: #FFD700;
+  --accent-soft: rgba(255, 222, 77, 0.25);
+  --accent-glow: none;
+
+  --shadow-card: 4px 4px 0px 0px #000000;
+  --shadow-card-hover: 2px 2px 0px 0px #000000;
+  --shadow-input: 4px 4px 0px 0px #000000;
+  --shadow-input-focus: 2px 2px 0px 0px #000000;
+
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-full: 0px;
+
+  --btn-primary-bg: #FFDE4D;
+  --btn-primary-text: #000000;
+  --btn-primary-hover: #FFD700;
+  --btn-secondary-bg: #FFFFFF;
+  --btn-secondary-text: #000000;
+  --btn-secondary-hover: #F5F5F5;
+
+  --navbar-bg: #FFFDF4;
+  --navbar-border: #000000;
+  --navbar-blur: 0px;
+
+  --icon-color: #2D2D2D;
+  --divider-color: #000000;
+
+  --transition-theme: 300ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dot-color: #FFDE4D;
+  --kbd-bg: #FFFFFF;
+  --kbd-text: #5C5C5C;
+  --kbd-border: #000000;
+}
+
+/* ============================================
+   Global Base Styles
+   ============================================ */
+* {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: var(--transition-theme);
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Disable transitions for elements that shouldn't animate on theme change */
+*:where(.no-theme-transition, .no-theme-transition *) {
+  transition-duration: 0s !important;
+}
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  min-height: 100vh;
+}
+
+/* ============================================
+   Scrollbar
+   ============================================ */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* ============================================
+   Focus Ring
+   ============================================ */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ============================================
+   Selection
+   ============================================ */
+::selection {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+/* ============================================
+   Reduced Motion
+   ============================================ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
