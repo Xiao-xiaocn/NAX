@@ -36,6 +36,17 @@ import faviconRoutes from './routes/favicon.js'
 const app = express()
 const PORT = parseInt(process.env.API_PORT || '3001', 10)
 
+// Trust reverse proxy (nginx/frp) so req.ip reads X-Forwarded-For
+// Set TRUST_PROXY=0 in .env to disable
+const trustProxySetting = process.env.TRUST_PROXY
+if (trustProxySetting === '0' || trustProxySetting === 'false') {
+  app.set('trust proxy', false)
+} else {
+  const val = trustProxySetting || 'true'
+  // Express accepts: true, number string, or IP. Parse number strings.
+  app.set('trust proxy', val === 'true' ? true : isNaN(val) ? val : parseInt(val, 10))
+}
+
 // ── Middleware ────────────────────────────────────
 
 app.use(cors({

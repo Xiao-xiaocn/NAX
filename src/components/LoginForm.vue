@@ -1,10 +1,11 @@
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
-import { inject } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch, inject } from 'vue'
 import {
   Loader2, CheckCircle2, AlertCircle, LogIn, UserPlus,
   Mail, X, KeyRound, Eye, EyeOff, User, ArrowLeft,
+  Shield, FileText,
 } from '@lucide/vue'
+import LegalContent from './LegalContent.vue'
 
 const auth = inject('auth')
 const {
@@ -12,9 +13,24 @@ const {
   sendVerificationCode, sendResetCode,
 } = auth
 
+const siteSettings = inject('siteSettings', null)
+const registrationEnabled = computed(() => siteSettings?.registrationEnabled?.value !== false)
+
 // ── Tab state ──────────────────────────────────
 const activeTab = ref(auth.loginTab.value) // 'login' | 'register' | 'forgot'
-const registrationEnabled = ref(true)
+
+// ── Legal content view ──────────────────────────
+const showLegalView = ref(false)
+const legalTab = ref('terms') // 'terms' | 'privacy'
+
+function openLegal(tab) {
+  legalTab.value = tab
+  showLegalView.value = true
+}
+
+function closeLegal() {
+  showLegalView.value = false
+}
 
 // ── Shared state ───────────────────────────────
 const formState = ref('idle') // 'idle' | 'loading' | 'success' | 'error'
@@ -38,6 +54,7 @@ const registerForm = reactive({
   confirmPassword: '',
 })
 
+const agreedToTerms = ref(false)
 const codeCooldown = ref(0)
 let cooldownTimer = null
 
@@ -86,6 +103,10 @@ async function handleLogin() {
   }
   if (!loginForm.password) {
     errorMsg.value = '请输入密码'
+    return
+  }
+  if (!agreedToTerms.value) {
+    errorMsg.value = '请先阅读并同意免责协议'
     return
   }
 
@@ -148,6 +169,10 @@ async function handleRegister() {
 
   if (registerForm.password !== registerForm.confirmPassword) {
     errorMsg.value = '两次密码输入不一致'
+    return
+  }
+  if (!agreedToTerms.value) {
+    errorMsg.value = '请先阅读并同意免责协议'
     return
   }
 
@@ -233,8 +258,10 @@ function resetAll() {
   formState.value = 'idle'
   errorMsg.value = ''
   successMsg.value = ''
+  showLegalView.value = false
   showPassword.value = false
   showConfirmPassword.value = false
+  agreedToTerms.value = false
   loginForm.identifier = ''
   loginForm.password = ''
   registerForm.username = ''
@@ -267,23 +294,10 @@ function switchTab(tab) {
   activeTab.value = tab
 }
 
-// Sync activeTab with loginTab when modal opens; check registration status
-async function checkRegistrationStatus() {
-  try {
-    const res = await fetch('/api/clicks/settings/public')
-    if (res.ok) {
-      const data = await res.json()
-      registrationEnabled.value = data.registration_enabled !== false
-    }
-  } catch {
-    registrationEnabled.value = true // default: enabled
-  }
-}
-
+// Sync activeTab with loginTab when modal opens
 watch(() => auth.showModal.value, async (val) => {
   if (val) {
     activeTab.value = auth.loginTab.value
-    await checkRegistrationStatus()
     // If registration is disabled and user was on register tab, switch to login
     if (!registrationEnabled.value && activeTab.value === 'register') {
       activeTab.value = 'login'
@@ -298,10 +312,14 @@ watch(activeTab, () => {
   successMsg.value = ''
 })
 
-// Keyboard: Escape to close
+// Keyboard: Escape to close or go back from legal
 function onKeydown(e) {
   if (e.key === 'Escape' && auth.showModal.value) {
-    handleClose()
+    if (showLegalView.value) {
+      closeLegal()
+    } else {
+      handleClose()
+    }
   }
 }
 
@@ -357,9 +375,56 @@ const codeCooldownText = computed(() =>
             <X :size="18" :stroke-width="2" />
           </button>
 
+          <!-- ═══ LEGAL CONTENT VIEW ═══ -->
+          <template v-if="showLegalView">
+            <div class="flex items-center gap-3 px-6 pt-6 pb-3">
+              <button
+                @click="closeLegal"
+                class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
+                :style="{ color: 'var(--text-muted)' }"
+              >
+                <ArrowLeft :size="16" :stroke-width="2" />
+              </button>
+              <h3 class="text-base font-bold" :style="{ color: 'var(--text-primary)' }">法律条款</h3>
+            </div>
+            <!-- Legal tabs -->
+            <div class="flex border-b" :style="{ borderColor: 'var(--border-card)' }">
+              <button
+                @click="legalTab = 'terms'"
+                class="flex-1 flex items-center justify-center gap-2 py-3 text-sm font-bold transition-all duration-200 cursor-pointer select-none relative"
+                :style="{ color: legalTab === 'terms' ? 'var(--accent)' : 'var(--text-muted)' }"
+              >
+                <FileText :size="15" :stroke-width="1.5" />
+                服务协议
+                <span
+                  v-if="legalTab === 'terms'"
+                  class="absolute bottom-0 left-1/4 right-1/4 h-0.5 rounded-full"
+                  :style="{ backgroundColor: 'var(--accent)' }"
+                ></span>
+              </button>
+              <button
+                @click="legalTab = 'privacy'"
+                class="flex-1 flex items-center justify-center gap-2 py-3 text-sm font-bold transition-all duration-200 cursor-pointer select-none relative"
+                :style="{ color: legalTab === 'privacy' ? 'var(--accent)' : 'var(--text-muted)' }"
+              >
+                <Shield :size="15" :stroke-width="1.5" />
+                隐私政策
+                <span
+                  v-if="legalTab === 'privacy'"
+                  class="absolute bottom-0 left-1/4 right-1/4 h-0.5 rounded-full"
+                  :style="{ backgroundColor: 'var(--accent)' }"
+                ></span>
+              </button>
+            </div>
+            <!-- Scrollable legal content -->
+            <div class="px-6 sm:px-8 py-5 max-h-[55vh] overflow-y-auto overscroll-contain">
+              <LegalContent :mode="legalTab" @switchTab="legalTab = $event" />
+            </div>
+          </template>
+
           <!-- ═══ HEADER: Tabs ═══ -->
           <div
-            v-if="activeTab !== 'forgot'"
+            v-if="!showLegalView && activeTab !== 'forgot'"
             class="flex border-b"
             :style="{ borderColor: 'var(--border-card)' }"
           >
@@ -397,7 +462,7 @@ const codeCooldownText = computed(() =>
           </div>
 
           <!-- Forgot password header -->
-          <div v-else class="flex items-center gap-3 px-6 pt-6 pb-3">
+          <div v-if="!showLegalView && activeTab === 'forgot'" class="flex items-center gap-3 px-6 pt-6 pb-3">
             <button
               @click="switchTab('login'); forgotStep = 1;"
               class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
@@ -415,7 +480,7 @@ const codeCooldownText = computed(() =>
 
           <!-- ═══ SUCCESS OVERLAY ═══ -->
           <div
-            v-if="isSuccess"
+            v-if="!showLegalView && isSuccess"
             class="flex flex-col items-center justify-center py-14 px-6 gap-4 animate-scale-in"
           >
             <div
@@ -431,7 +496,7 @@ const codeCooldownText = computed(() =>
 
           <!-- ═══ LOGIN FORM ═══ -->
           <form
-            v-if="activeTab === 'login' && !isSuccess"
+            v-if="!showLegalView && activeTab === 'login' && !isSuccess"
             class="px-6 sm:px-8 pb-8 pt-6 space-y-4"
             @submit.prevent="handleLogin"
           >
@@ -527,6 +592,7 @@ const codeCooldownText = computed(() =>
                 />
                 <button
                   type="button"
+                  tabindex="-1"
                   @click="showPassword = !showPassword"
                   class="absolute inset-y-0 right-3 flex items-center cursor-pointer transition-opacity hover:opacity-70"
                   :style="{ color: 'var(--text-muted)' }"
@@ -537,6 +603,14 @@ const codeCooldownText = computed(() =>
                 </button>
               </div>
             </div>
+
+            <!-- Disclaimer -->
+            <label class="flex items-start gap-2 cursor-pointer select-none">
+              <input v-model="agreedToTerms" type="checkbox" class="mt-0.5 accent-current shrink-0" />
+              <span class="text-[11px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
+                我已阅读并同意<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('terms')">《服务协议》</span>和<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('privacy')">《隐私政策》</span>
+              </span>
+            </label>
 
             <!-- Error banner -->
             <div
@@ -555,7 +629,7 @@ const codeCooldownText = computed(() =>
             <!-- Submit -->
             <button
               type="submit"
-              :disabled="isSubmitting"
+              :disabled="isSubmitting || !agreedToTerms"
               class="w-full py-3 px-6 font-bold text-sm uppercase tracking-wider transition-all duration-300 cursor-pointer border select-none flex items-center justify-center gap-2 disabled:cursor-not-allowed rounded-[var(--radius-md)]"
               :style="{
                 backgroundColor: isSubmitting ? 'var(--btn-secondary-bg)' : 'var(--btn-primary-bg)',
@@ -584,7 +658,7 @@ const codeCooldownText = computed(() =>
 
           <!-- ═══ REGISTER FORM ═══ -->
           <form
-            v-if="activeTab === 'register' && !isSuccess"
+            v-if="!showLegalView && activeTab === 'register' && !isSuccess"
             class="px-6 sm:px-8 pb-8 pt-6 space-y-4"
             @submit.prevent="handleRegister"
           >
@@ -766,6 +840,7 @@ const codeCooldownText = computed(() =>
                 />
                 <button
                   type="button"
+                  tabindex="-1"
                   @click="showPassword = !showPassword"
                   class="absolute inset-y-0 right-3 flex items-center cursor-pointer transition-opacity hover:opacity-70"
                   :style="{ color: 'var(--text-muted)' }"
@@ -815,6 +890,7 @@ const codeCooldownText = computed(() =>
                 />
                 <button
                   type="button"
+                  tabindex="-1"
                   @click="showConfirmPassword = !showConfirmPassword"
                   class="absolute inset-y-0 right-3 flex items-center cursor-pointer transition-opacity hover:opacity-70"
                   :style="{ color: 'var(--text-muted)' }"
@@ -825,6 +901,14 @@ const codeCooldownText = computed(() =>
                 </button>
               </div>
             </div>
+
+            <!-- Disclaimer -->
+            <label class="flex items-start gap-2 cursor-pointer select-none">
+              <input v-model="agreedToTerms" type="checkbox" class="mt-0.5 accent-current shrink-0" />
+              <span class="text-[11px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
+                我已阅读并同意<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('terms')">《服务协议》</span>和<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('privacy')">《隐私政策》</span>
+              </span>
+            </label>
 
             <!-- Error banner -->
             <div
@@ -843,7 +927,7 @@ const codeCooldownText = computed(() =>
             <!-- Submit -->
             <button
               type="submit"
-              :disabled="isSubmitting"
+              :disabled="isSubmitting || !agreedToTerms"
               class="w-full py-3 px-6 font-bold text-sm uppercase tracking-wider transition-all duration-300 cursor-pointer border select-none flex items-center justify-center gap-2 disabled:cursor-not-allowed rounded-[var(--radius-md)]"
               :style="{
                 backgroundColor: isSubmitting ? 'var(--btn-secondary-bg)' : 'var(--btn-primary-bg)',
@@ -872,7 +956,7 @@ const codeCooldownText = computed(() =>
 
           <!-- ═══ FORGOT PASSWORD FORM ═══ -->
           <form
-            v-if="activeTab === 'forgot' && !isSuccess"
+            v-if="!showLegalView && activeTab === 'forgot' && !isSuccess"
             class="px-6 sm:px-8 pb-8 pt-3 space-y-4"
             @submit.prevent="forgotStep === 1 ? handleForgotSendCode() : handleResetPassword()"
           >

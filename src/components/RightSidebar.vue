@@ -10,8 +10,9 @@ import { useNavData } from '../composables/useNavData'
 const { showRightSidebar, closeRight } = useSidebar()
 const auth = inject('auth')
 const isLoggedIn = computed(() => auth.isLoggedIn.value)
-const registrationEnabled = ref(true)
-const userCustomizationEnabled = ref(true)
+const siteSettings = inject('siteSettings', null)
+const registrationEnabled = computed(() => siteSettings?.registrationEnabled?.value !== false)
+const userCustomizationEnabled = computed(() => siteSettings?.userCustomizationEnabled?.value !== false)
 const { currentTheme, setTheme, themes } = inject('theme')
 const { searchEngine, searchEngines, setSearchEngine } = inject('search')
 const { customizationEnabled, fetchNavData } = useNavData()
@@ -35,20 +36,6 @@ function onKeydown(e) {
   }
 }
 
-async function checkRegistrationStatus() {
-  try {
-    const res = await fetch('/api/clicks/settings/public')
-    if (res.ok) {
-      const data = await res.json()
-      registrationEnabled.value = data.registration_enabled !== false
-      userCustomizationEnabled.value = data.user_customization_enabled !== false
-    }
-  } catch {
-    registrationEnabled.value = true
-    userCustomizationEnabled.value = true
-  }
-}
-
 async function toggleHideDefault() {
   savingPrefs.value = true
   try {
@@ -64,7 +51,6 @@ async function toggleHideDefault() {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
-  checkRegistrationStatus()
 })
 
 onUnmounted(() => {

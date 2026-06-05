@@ -1,40 +1,75 @@
 import crypto from 'crypto'
 import pool from '../db.js'
 
-// ── In-memory token store ────────────────────────
-// Tokens are valid for 7 days. Cleaned every 10 min.
+// ── JWT-style signed tokens ──────────────────────
+// Tokens are HMAC-SHA256 signed, survive server restarts.
+// Secret from env or a persistent default (change JWT_SECRET in .env for production).
 
-const tokenStore = new Map()
+const JWT_SECRET = process.env.JWT_SECRET || 'nax-jwt-secret-v2-7d2a9f1c'
 
-function generateToken() {
-  return crypto.randomBytes(32).toString('hex')
+// Blacklist for logged-out tokens (cleared periodically, small memory footprint)
+const blacklist = new Set()
+
+/**
+ * Sign user data into a token (JWT-like, no external dependency).
+ * Token contains: user payload + expiry + HMAC signature.
+ */
+export function signToken(user) {
+  const payload = {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    is_admin: user.is_admin || false,
+    is_super_admin: user.is_super_admin || false,
+    hide_default_nav: user.hide_default_nav || false,
+    can_customize: user.can_customize ?? null,
+    iat: Date.now(),
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
+  }
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url')
+  const signature = crypto.createHmac('sha256', JWT_SECRET)
+    .update(`${header}.${body}`)
+    .digest('base64url')
+  return `${header}.${body}.${signature}`
 }
 
-export function setToken(token, user) {
-  tokenStore.set(token, { user, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000 })
-}
+/**
+ * Verify a signed token and return the user payload, or null if invalid/expired.
+ */
+export function verifyToken(token) {
+  if (blacklist.has(token)) return null
+  try {
+    const parts = token.split('.')
+    if (parts.length !== 3) return null
+    const [headerB64, bodyB64, sigB64] = parts
 
-export function getUserByToken(token) {
-  const entry = tokenStore.get(token)
-  if (!entry) return null
-  if (Date.now() > entry.expiresAt) {
-    tokenStore.delete(token)
+    const expected = crypto.createHmac('sha256', JWT_SECRET)
+      .update(`${headerB64}.${bodyB64}`)
+      .digest('base64url')
+    if (sigB64 !== expected) return null
+
+    const payload = JSON.parse(Buffer.from(bodyB64, 'base64url').toString())
+    if (payload.exp < Date.now()) return null
+
+    const { iat, exp, ...user } = payload
+    return user
+  } catch {
     return null
   }
-  return entry.user
 }
 
-export function removeToken(token) {
-  tokenStore.delete(token)
+/**
+ * Invalidate a token (add to blacklist).
+ */
+export function revokeToken(token) {
+  if (token) blacklist.add(token)
 }
 
-// Clean expired tokens every 10 minutes
+// Clean expired blacklist entries every hour
 setInterval(() => {
-  const now = Date.now()
-  for (const [token, entry] of tokenStore) {
-    if (now > entry.expiresAt) tokenStore.delete(token)
-  }
-}, 10 * 60 * 1000)
+  blacklist.clear()
+}, 60 * 60 * 1000)
 
 // ── Middleware: require authentication ────────────
 
@@ -44,7 +79,7 @@ export function requireAuth(req, res, next) {
     return res.status(401).json({ error: '未登录' })
   }
 
-  const user = getUserByToken(authHeader.slice(7))
+  const user = verifyToken(authHeader.slice(7))
   if (!user) {
     return res.status(401).json({ error: '登录已过期，请重新登录' })
   }
@@ -54,22 +89,21 @@ export function requireAuth(req, res, next) {
 }
 
 // ── Middleware: require super admin ────────────────
-// Independently verifies auth + super admin status (does not rely on requireAdmin having run first)
+// Independently verifies auth + super admin status
 
 export async function requireSuperAdmin(req, res, next) {
   try {
-    // 1. Check Authorization header independently
     const authHeader = req.headers.authorization
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return res.status(401).json({ error: '未登录' })
     }
 
-    const user = getUserByToken(authHeader.slice(7))
+    const user = verifyToken(authHeader.slice(7))
     if (!user) {
       return res.status(401).json({ error: '登录已过期，请重新登录' })
     }
 
-    // 2. Query DB for both is_admin and is_super_admin
+    // Query DB for both is_admin and is_super_admin
     const [rows] = await pool.query(
       'SELECT is_admin, is_super_admin FROM users WHERE id = ?',
       [user.id],
@@ -84,7 +118,6 @@ export async function requireSuperAdmin(req, res, next) {
       return res.status(403).json({ error: '无权访问，需要超级管理员权限' })
     }
 
-    // 3. Merge full user data
     req.user = { ...user, is_admin: true, is_super_admin: true }
     next()
   } catch (err) {
@@ -98,7 +131,7 @@ export async function requireSuperAdmin(req, res, next) {
 export function optionalAuth(req, _res, next) {
   const authHeader = req.headers.authorization
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    const user = getUserByToken(authHeader.slice(7))
+    const user = verifyToken(authHeader.slice(7))
     if (user) req.user = user
   }
   next()
@@ -107,13 +140,12 @@ export function optionalAuth(req, _res, next) {
 // ── Middleware: require admin ─────────────────────
 
 export async function requireAdmin(req, res, next) {
-  // First authenticate
   const authHeader = req.headers.authorization
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: '未登录' })
   }
 
-  const user = getUserByToken(authHeader.slice(7))
+  const user = verifyToken(authHeader.slice(7))
   if (!user) {
     return res.status(401).json({ error: '登录已过期，请重新登录' })
   }

@@ -542,6 +542,10 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
       leaderboard_visibility,
       registration_enabled,
       user_customization_enabled,
+      search_enabled,
+      favicon_priority,
+      site_name, site_tagline, site_icon,
+      default_theme,
       smtp_host, smtp_port, smtp_secure, smtp_user, smtp_pass, smtp_from,
     } = req.body
 
@@ -560,6 +564,34 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
 
     if (user_customization_enabled !== undefined) {
       updates.push(['user_customization_enabled', user_customization_enabled ? 'true' : 'false'])
+    }
+
+    if (search_enabled !== undefined) {
+      updates.push(['search_enabled', search_enabled ? 'true' : 'false'])
+    }
+
+    if (favicon_priority !== undefined) {
+      const validSources = ['direct', 'google', 'favicon-im']
+      if (!Array.isArray(favicon_priority) || !favicon_priority.every(s => validSources.includes(s))) {
+        return res.status(400).json({ error: 'favicon_priority 必须是由 direct, google, favicon-im 组成的数组' })
+      }
+      if (favicon_priority.length !== 3) {
+        return res.status(400).json({ error: 'favicon_priority 必须包含全部3个源' })
+      }
+      updates.push(['favicon_priority', JSON.stringify(favicon_priority)])
+    }
+
+    // Site branding
+    if (site_name !== undefined) updates.push(['site_name', String(site_name).slice(0, 100)])
+    if (site_tagline !== undefined) updates.push(['site_tagline', String(site_tagline).slice(0, 200)])
+    if (site_icon !== undefined) updates.push(['site_icon', String(site_icon).slice(0, 500)])
+
+    // Default theme
+    if (default_theme !== undefined) {
+      if (!['apple', 'obsidian', 'glass', 'brutal'].includes(default_theme)) {
+        return res.status(400).json({ error: 'default_theme 必须为 apple, obsidian, glass 或 brutal' })
+      }
+      updates.push(['default_theme', default_theme])
     }
 
     // SMTP settings (store as-is, mailer reads from DB)

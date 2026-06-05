@@ -1,9 +1,18 @@
 import { ref, watchEffect } from 'vue'
+import { useSiteSettings } from './useSiteSettings'
 
 const THEME_KEY = 'nax-theme'
-const DEFAULT_THEME = 'apple'
+const FALLBACK_THEME = 'apple'
 
-const currentTheme = ref(localStorage.getItem(THEME_KEY) || DEFAULT_THEME)
+function getInitialTheme() {
+  // 1. User's saved preference
+  const saved = localStorage.getItem(THEME_KEY)
+  if (saved) return saved
+  // 2. Will be set after site settings load — placeholder with fallback
+  return FALLBACK_THEME
+}
+
+const currentTheme = ref(getInitialTheme())
 
 export function useTheme() {
   // Apply theme to document
@@ -20,6 +29,20 @@ export function useTheme() {
     return currentTheme.value
   }
 
+  /**
+   * Apply the site's default theme if the user hasn't set a preference.
+   * Called after site settings are loaded.
+   */
+  function applyDefaultTheme() {
+    const saved = localStorage.getItem(THEME_KEY)
+    if (!saved) {
+      const { defaultTheme } = useSiteSettings()
+      if (defaultTheme.value) {
+        currentTheme.value = defaultTheme.value
+      }
+    }
+  }
+
   const themes = [
     { id: 'apple', label: '苹果极简', icon: 'Monitor' },
     { id: 'obsidian', label: '暗黑钛金', icon: 'Moon' },
@@ -31,6 +54,7 @@ export function useTheme() {
     currentTheme,
     setTheme,
     getTheme,
+    applyDefaultTheme,
     themes,
   }
 }

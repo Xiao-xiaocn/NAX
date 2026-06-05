@@ -21,7 +21,7 @@ async function loadDBSettings() {
     // Dynamic import to avoid circular dependency
     const { default: pool } = await import('./db.js')
     const [rows] = await pool.query(
-      "SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'smtp_%'"
+      "SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'smtp_%' OR setting_key IN ('site_name')"
     )
     const settings = {}
     for (const r of rows) {
@@ -59,10 +59,12 @@ async function getTransporter() {
   const secure = (dbConfig.smtp_secure || process.env.SMTP_SECURE || 'false') === 'true'
   const user = dbConfig.smtp_user || process.env.SMTP_USER || ''
   const pass = dbConfig.smtp_pass || process.env.SMTP_PASS || ''
-  const from = dbConfig.smtp_from || process.env.SMTP_FROM || '"NAX 导航站" <noreply@nax-nav.local>'
+  const from = dbConfig.smtp_from || process.env.SMTP_FROM || user || 'noreply@nax-nav.local'
+
+  const siteName = dbConfig.site_name || 'NAX'
 
   // Return cached transporter if config hasn't changed
-  if (transporter) return { transporter, from }
+  if (transporter) return { transporter, from, siteName }
 
   if (isProduction && host) {
     transporter = nodemailer.createTransport({
@@ -101,14 +103,14 @@ async function getTransporter() {
       },
     }
   }
-  return { transporter, from }
+  return { transporter, from, siteName }
 }
 
 /**
  * Send a verification code email.
  */
 export async function sendVerificationEmail(email, code, type = 'register') {
-  const { transporter: t, from } = await getTransporter()
+  const { transporter: t, from, siteName } = await getTransporter()
   const label = type === 'register' ? '注册' : '密码重置'
   const action = type === 'register' ? '完成账户注册' : '重置您的密码'
 
@@ -123,7 +125,7 @@ export async function sendVerificationEmail(email, code, type = 'register') {
         <!-- Header -->
         <tr>
           <td style="padding:32px 40px 24px;text-align:center;">
-            <h1 style="margin:0;font-size:24px;font-weight:800;color:#F5F5F5;letter-spacing:0.05em;">⚡ NAX 导航站</h1>
+            <h1 style="margin:0;font-size:24px;font-weight:800;color:#F5F5F5;letter-spacing:0.05em;">⚡ ${siteName}</h1>
           </td>
         </tr>
         <!-- Body -->
@@ -152,7 +154,7 @@ export async function sendVerificationEmail(email, code, type = 'register') {
         <tr>
           <td style="padding:20px 40px;background-color:#0F0F12;border-top:1px solid #27272A;">
             <p style="margin:0;font-size:11px;color:#52525B;text-align:center;">
-              NAX 极客全栈导航站 · 安全认证系统
+              ${siteName} · 安全认证系统
             </p>
           </td>
         </tr>
@@ -163,17 +165,17 @@ export async function sendVerificationEmail(email, code, type = 'register') {
 </body>
 </html>`
 
-  const text = `【NAX 导航站】${label}验证码：${code}
+  const text = `【${siteName}】${label}验证码：${code}
 
 您正在${action}。验证码5分钟内有效。
 如非本人操作，请忽略此邮件。
 
-—— NAX 极客全栈导航站 · 安全认证系统`
+—— ${siteName} · 安全认证系统`
 
   return t.sendMail({
     from,
     to: email,
-    subject: `【NAX】${label}验证码 — ${code}`,
+    subject: `【${siteName}】${label}验证码 — ${code}`,
     text,
     html,
   })

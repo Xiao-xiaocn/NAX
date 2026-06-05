@@ -2,7 +2,7 @@ import { Router } from 'express'
 import crypto from 'crypto'
 import pool from '../db.js'
 import { sendVerificationEmail } from '../mailer.js'
-import { setToken, getUserByToken, removeToken, requireAuth } from '../middleware/auth.js'
+import { signToken, verifyToken, revokeToken, requireAuth } from '../middleware/auth.js'
 
 const router = Router()
 
@@ -18,10 +18,6 @@ function verifyPassword(password, stored) {
   const [salt, hash] = stored.split(':')
   const attempt = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex')
   return attempt === hash
-}
-
-function generateToken() {
-  return crypto.randomBytes(32).toString('hex')
 }
 
 function generateCode() {
@@ -103,8 +99,7 @@ router.post('/register', async (req, res) => {
       is_admin: isFirstUser, is_super_admin: isFirstUser,
       hide_default_nav: false, can_customize: null,
     }
-    const token = generateToken()
-    setToken(token, user)
+    const token = signToken(user)
 
     res.status(201).json({
       message: '注册成功',
@@ -148,8 +143,7 @@ router.post('/login', async (req, res) => {
     const hideDefaultNav = !!user.hide_default_nav
     const canCustomize = user.can_customize
 
-    const token = generateToken()
-    setToken(token, {
+    const token = signToken({
       id: user.id,
       username: user.username,
       email: user.email,
@@ -321,7 +315,7 @@ router.get('/me', async (req, res) => {
     }
 
     const token = authHeader.slice(7)
-    const user = getUserByToken(token)
+    const user = verifyToken(token)
     if (!user) {
       return res.status(401).json({ error: '登录已过期，请重新登录' })
     }
@@ -394,7 +388,7 @@ router.put('/me/preferences', requireAuth, async (req, res) => {
 router.post('/logout', (req, res) => {
   const authHeader = req.headers.authorization
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    removeToken(authHeader.slice(7))
+    revokeToken(authHeader.slice(7))
   }
   res.json({ message: '已退出登录' })
 })

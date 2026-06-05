@@ -10,12 +10,17 @@ import SearchBox from './SearchBox.vue'
 const router = useRouter()
 const { currentTheme } = inject('theme')
 const auth = inject('auth', null)
+const siteSettings = inject('siteSettings', null)
 const { toggleLeft, toggleRight } = useSidebar()
 const { editMode, toggleEditMode } = useEditMode()
 const { customizationEnabled } = useNavData()
 
 const showAdminLink = computed(() => auth?.isAdmin?.value || false)
 const isLoggedIn = computed(() => auth?.isLoggedIn?.value || false)
+
+// Site name from settings, fallback to theme labels
+const displayName = computed(() => siteSettings?.siteName?.value || 'Design Spectrum')
+const searchEnabled = computed(() => siteSettings?.searchEnabled?.value !== false)
 
 // Can user customize? Per-user override > global setting
 const canUserCustomize = computed(() => {
@@ -30,12 +35,6 @@ function goAdmin() {
   router.push('/admin')
 }
 
-const themeLabels = {
-  apple: 'Design Spectrum · Apple 极简',
-  obsidian: 'Design Spectrum · 暗黑钛金',
-  glass: 'Design Spectrum · 奢华玻璃',
-  brutal: 'Design Spectrum · 新残酷主义',
-}
 </script>
 
 <template>
@@ -72,12 +71,12 @@ const themeLabels = {
         class="hidden lg:inline text-xs font-bold tracking-widest uppercase whitespace-nowrap"
         :style="{ color: 'var(--text-secondary)' }"
       >
-        {{ themeLabels[currentTheme.value] || 'Design Spectrum' }}
+        {{ displayName }}
       </span>
     </div>
 
-    <!-- Search (flexible center) -->
-    <SearchBox />
+    <!-- Search (flexible center, hidden when disabled) -->
+    <SearchBox v-if="searchEnabled" />
 
     <!-- Edit mode toggle (logged-in users with customization permission) -->
     <button

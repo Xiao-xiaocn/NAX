@@ -13,6 +13,11 @@ const routes = [
     // Lazy-loaded admin dashboard
     component: () => import('../pages/AdminDashboard.vue'),
   },
+  {
+    path: '/legal',
+    name: 'legal',
+    component: () => import('../pages/LegalPage.vue'),
+  },
 ]
 
 const router = createRouter({

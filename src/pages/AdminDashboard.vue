@@ -45,6 +45,26 @@ const createUserToast = ref('')
 const leaderboardVisibility = ref('public')
 const registrationEnabled = ref(true)
 const userCustomizationEnabled = ref(true)
+const searchEnabled = ref(true)
+const siteName = ref('')
+const siteTagline = ref('')
+const siteIcon = ref('')
+const defaultTheme = ref('apple')
+const faviconPriority = ref(['google', 'direct', 'favicon-im'])
+
+function setFaviconPriority(sourceId) {
+  const current = [...faviconPriority.value]
+  const existingIdx = current.indexOf(sourceId)
+  if (existingIdx === 0) return // Already first — cycle to bottom
+  if (existingIdx > 0) {
+    // Move to top
+    current.splice(existingIdx, 1)
+  }
+  current.unshift(sourceId)
+  faviconPriority.value = current
+}
+
+const faviconSourceLabels = { google: 'Google API', direct: '源站 Direct', 'favicon-im': 'Favicon.im' }
 const smtpHost = ref('')
 const smtpPort = ref('587')
 const smtpSecure = ref(false)
@@ -120,6 +140,14 @@ async function fetchAll() {
       leaderboardVisibility.value = s.leaderboard_visibility || 'public'
       registrationEnabled.value = s.registration_enabled !== 'false'
       userCustomizationEnabled.value = s.user_customization_enabled !== 'false'
+      searchEnabled.value = s.search_enabled !== 'false'
+      siteName.value = s.site_name || ''
+      siteTagline.value = s.site_tagline || ''
+      siteIcon.value = s.site_icon || ''
+      defaultTheme.value = s.default_theme || 'apple'
+      if (s.favicon_priority) {
+        try { faviconPriority.value = JSON.parse(s.favicon_priority) } catch {}
+      }
       smtpHost.value = s.smtp_host || ''
       smtpPort.value = s.smtp_port || '587'
       smtpSecure.value = s.smtp_secure === 'true'
@@ -170,6 +198,12 @@ async function saveAllSettings() {
         leaderboard_visibility: leaderboardVisibility.value,
         registration_enabled: registrationEnabled.value,
         user_customization_enabled: userCustomizationEnabled.value,
+        search_enabled: searchEnabled.value,
+        site_name: siteName.value,
+        site_tagline: siteTagline.value,
+        site_icon: siteIcon.value,
+        default_theme: defaultTheme.value,
+        favicon_priority: faviconPriority.value,
         smtp_host: smtpHost.value,
         smtp_port: smtpPort.value,
         smtp_secure: smtpSecure.value,
@@ -787,6 +821,100 @@ onMounted(fetchAll)
           </div>
         </div>
 
+        <!-- Search Toggle -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🔍 搜索功能</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">开启或关闭首页搜索框功能。</p>
+          <div class="flex items-center gap-3 flex-wrap">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="searchEnabled" :value="true" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Search :size="13" :stroke-width="1.5" /> 开启搜索</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="searchEnabled" :value="false" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 关闭搜索</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Site Branding -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🏷️ 站点品牌</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">自定义站点名称、标签和图标，将显示在浏览器标签页、邮件模板等位置。</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">站点名称</label>
+              <input v-model="siteName" type="text" placeholder="极客全栈导航站"
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">标签 (Tagline)</label>
+              <input v-model="siteTagline" type="text" placeholder="开发者高效资源索引"
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+            </div>
+            <div class="space-y-1.5 sm:col-span-2">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">站点图标 (Favicon URL)</label>
+              <input v-model="siteIcon" type="text" placeholder="https://example.com/favicon.ico"
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Favicon Priority -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🖼️ 图标解析顺序</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">设置获取网站图标的优先级顺序。Google API 最快但可能被墙；Direct 从源站获取最准确；Favicon.im 国内可用。</p>
+          <div class="flex items-center gap-2 flex-wrap">
+            <template v-for="(src, idx) in faviconPriority" :key="idx">
+              <span class="text-[10px] font-bold tracking-wider px-2 py-1 rounded border select-none"
+                :style="{
+                  backgroundColor: idx === 0 ? 'var(--accent-soft)' : 'var(--bg-secondary)',
+                  color: idx === 0 ? 'var(--accent)' : 'var(--text-secondary)',
+                  borderColor: idx === 0 ? 'var(--accent)' : 'var(--border-card)',
+                }">
+                {{ faviconSourceLabels[src] }}
+              </span>
+              <span v-if="idx < 2" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">→</span>
+            </template>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button
+              v-for="src in ['google', 'direct', 'favicon-im']" :key="src"
+              @click="setFaviconPriority(src)"
+              class="px-2.5 py-1 text-[10px] font-bold rounded border cursor-pointer transition-all duration-150"
+              :style="{
+                backgroundColor: faviconPriority[0] === src ? 'var(--accent-soft)' : 'var(--bg-secondary)',
+                color: faviconPriority.includes(src) ? 'var(--accent)' : 'var(--text-muted)',
+                borderColor: faviconPriority.includes(src) ? 'var(--accent)' : 'var(--border-card)',
+              }"
+            >
+              {{ faviconSourceLabels[src] }}
+              <span v-if="faviconPriority.includes(src)" class="ml-1">#{{ faviconPriority.indexOf(src) + 1 }}</span>
+            </button>
+          </div>
+          <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">点击按钮调整顺序：第一个被点击的排最高优先，依此类推。</p>
+        </div>
+
+        <!-- Default Theme -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🎨 默认主题</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">新用户首次访问时使用的默认主题外观。</p>
+          <div class="flex items-center gap-3 flex-wrap">
+            <label v-for="t in [{id:'apple',label:'Apple 极简'},{id:'obsidian',label:'暗黑钛金'},{id:'glass',label:'奢华玻璃'},{id:'brutal',label:'新残酷主义'}]" :key="t.id"
+              class="flex items-center gap-2 cursor-pointer">
+              <input v-model="defaultTheme" :value="t.id" type="radio" class="accent-current" />
+              <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">{{ t.label }}</span>
+            </label>
+          </div>
+        </div>
+
         <!-- SMTP Config -->
         <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
@@ -829,9 +957,10 @@ onMounted(fetchAll)
             </div>
             <div class="space-y-1.5 sm:col-span-2">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">发件人地址</label>
-              <input v-model="smtpFrom" type="text" placeholder='"NAX 导航站" <noreply@nax-nav.local>'
+              <input v-model="smtpFrom" type="text" placeholder='noreply@example.com'
                 class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                 :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+              <p class="text-[10px] mt-1" :style="{ color: 'var(--text-muted)' }">留空则自动使用SMTP用户名作为发件人地址</p>
             </div>
             <div class="sm:col-span-2">
               <label class="flex items-center gap-2 cursor-pointer">

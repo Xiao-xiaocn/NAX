@@ -5,14 +5,33 @@ import { optionalAuth } from '../middleware/auth.js'
 const router = Router()
 
 /**
- * Get client IP from request (handles proxies).
+ * Get the real client IP, handling nginx/FRP reverse proxies.
+ * Priority: X-Real-IP > first non-local X-Forwarded-For > req.ip (trusted)
  */
 function getClientIP(req) {
+  // X-Real-IP (commonly set by nginx with proxy_set_header)
+  const realIp = req.headers['x-real-ip']
+  if (realIp && !isLocalIP(realIp)) return realIp.trim()
+
+  // X-Forwarded-For chain — find the first non-local IP
   const forwarded = req.headers['x-forwarded-for']
   if (forwarded) {
+    for (const ip of forwarded.split(',')) {
+      const clean = ip.trim()
+      if (clean && !isLocalIP(clean)) return clean
+    }
+    // All are local — return the first one anyway
     return forwarded.split(',')[0].trim()
   }
-  return req.socket?.remoteAddress || req.ip || ''
+
+  // Fallback: req.ip (works correctly when trust proxy is set)
+  const ip = req.ip || req.socket?.remoteAddress || ''
+  return isLocalIP(ip) ? ip : ip.replace(/^::ffff:/, '')
+}
+
+function isLocalIP(ip) {
+  const clean = ip.replace(/^::ffff:/, '')
+  return clean === '127.0.0.1' || clean === '::1' || clean === 'localhost'
 }
 
 // ── POST /api/clicks ──────────────────────────────
@@ -82,7 +101,7 @@ router.get('/stats', async (req, res) => {
 router.get('/settings/public', async (_req, res) => {
   try {
     const [rows] = await pool.query(
-      "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('leaderboard_visibility', 'registration_enabled', 'user_customization_enabled')"
+      "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('leaderboard_visibility', 'registration_enabled', 'user_customization_enabled', 'search_enabled', 'site_name', 'site_tagline', 'site_icon', 'default_theme')"
     )
     const settings = {}
     for (const r of rows) {
@@ -92,6 +111,11 @@ router.get('/settings/public', async (_req, res) => {
       leaderboard_visibility: settings.leaderboard_visibility || 'public',
       registration_enabled: settings.registration_enabled !== 'false',
       user_customization_enabled: settings.user_customization_enabled !== 'false',
+      search_enabled: settings.search_enabled !== 'false',
+      site_name: settings.site_name || '',
+      site_tagline: settings.site_tagline || '',
+      site_icon: settings.site_icon || '',
+      default_theme: settings.default_theme || 'apple',
     })
   } catch (err) {
     console.error('[clicks/settings/public]', err)

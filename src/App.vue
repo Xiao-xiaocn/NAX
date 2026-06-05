@@ -8,6 +8,7 @@ import { useSidebar } from './composables/useSidebar'
 import { useClicks } from './composables/useClicks'
 import { useNavData } from './composables/useNavData'
 import { useEditMode } from './composables/useEditMode'
+import { useSiteSettings } from './composables/useSiteSettings'
 import StatusBar from './components/StatusBar.vue'
 import LoginForm from './components/LoginForm.vue'
 import LeftSidebar from './components/LeftSidebar.vue'
@@ -23,8 +24,9 @@ const auth = useAuth()
 const sidebar = useSidebar()
 const clicks = useClicks()
 const { editMode } = useEditMode()
+const siteSettings = useSiteSettings()
 
-// Provide theme, search, auth, sidebar, clicks, nav data, and edit mode
+// Provide theme, search, auth, sidebar, clicks, nav data, site settings, and edit mode
 provide('theme', theme)
 provide('search', search)
 provide('auth', auth)
@@ -32,9 +34,13 @@ provide('sidebar', sidebar)
 provide('clicks', clicks)
 provide('navLinks', { navLinks, categories })
 provide('editMode', editMode)
+provide('siteSettings', siteSettings)
 
-// On mount: verify session, fetch nav data & click stats
-onMounted(() => {
+// On mount: fetch site settings first, then everything else
+onMounted(async () => {
+  await siteSettings.fetchSiteSettings()
+  siteSettings.applyBranding()
+  theme.applyDefaultTheme()
   auth.verifySession()
   fetchNavData()
   clicks.fetchStats()
