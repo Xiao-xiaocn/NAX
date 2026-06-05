@@ -23,8 +23,13 @@ async function fetchNavData() {
 
   try {
     const res = await fetch(`${API_BASE}/data`, { headers: getAuthHeaders() })
-    if (!res.ok) throw new Error(`API returned ${res.status}`)
-    const data = await res.json()
+    if (!res.ok) throw new Error(`API 返回错误 (${res.status})，请确认服务已启动`)
+    let data = null
+    try {
+      data = await res.json()
+    } catch {
+      throw new Error(`API 返回无效数据 (${res.status})，请确认服务已启动`)
+    }
 
     categories.value = data.categories || []
     // Map DB fields → frontend expected shape
@@ -64,8 +69,14 @@ async function apiFetch(url, options = {}) {
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders(), ...options.headers },
     ...options,
   })
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.error || `请求失败 (${res.status})`)
+  let data = null
+  try {
+    data = await res.json()
+  } catch {
+    // Response body is empty or not valid JSON (server down, proxy error, etc.)
+  }
+  if (!res.ok) throw new Error(data?.error || `服务器错误 (${res.status})，请确认API服务是否启动`)
+  if (!data) throw new Error(`服务器返回空响应 (${res.status})，请确认API服务是否启动`)
   return data
 }
 

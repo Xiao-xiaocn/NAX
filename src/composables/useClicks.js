@@ -29,8 +29,13 @@ export function useClicks() {
     loading.value = true
     try {
       const res = await fetch(`${API_BASE}/stats`)
-      if (!res.ok) throw new Error('Failed to fetch stats')
-      const data = await res.json()
+      if (!res.ok) throw new Error(`获取统计数据失败 (${res.status})`)
+      let data = null
+      try {
+        data = await res.json()
+      } catch {
+        throw new Error(`统计数据响应无效 (${res.status})`)
+      }
       linkStats.value = data.linkStats || {}
       totalClicks.value = data.totalClicks || 0
       recent24h.value = data.recent24h || 0

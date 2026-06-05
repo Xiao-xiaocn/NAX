@@ -46,9 +46,18 @@ async function apiFetch(url, options = {}) {
     headers: { 'Content-Type': 'application/json', ...options.headers },
     ...options,
   })
-  const data = await res.json()
+  // Try to parse JSON, but handle empty/invalid responses (e.g. proxy errors)
+  let data = null
+  try {
+    data = await res.json()
+  } catch {
+    // Response body is empty or not valid JSON (server down, proxy error, etc.)
+  }
   if (!res.ok) {
-    throw new Error(data.error || `请求失败 (${res.status})`)
+    throw new Error(data?.error || `服务器错误 (${res.status})，请确认API服务是否启动`)
+  }
+  if (!data) {
+    throw new Error(`服务器返回空响应 (${res.status})，请确认API服务是否启动`)
   }
   return data
 }
@@ -249,8 +258,13 @@ export function useAuth() {
         },
         body: JSON.stringify(prefs),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || '保存失败')
+      let data = null
+      try {
+        data = await res.json()
+      } catch {
+        throw new Error(`服务器错误 (${res.status})，请确认API服务是否启动`)
+      }
+      if (!res.ok) throw new Error(data?.error || '保存失败')
 
       // Update local refs
       if (data.preferences) {
