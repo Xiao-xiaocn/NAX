@@ -1,7 +1,9 @@
 <script setup>
-import { computed, inject } from 'vue'
+import { computed, inject, ref, onUnmounted } from 'vue'
 import {
   ArrowUpRight, MousePointerClick, Pencil, Trash2,
+  User, Calendar, Tag, Globe, Lock, Shield, AlertTriangle, Ban,
+  Copy, Flag, X, Check, Info,
 } from '@lucide/vue'
 import IconRenderer from './admin/IconRenderer.vue'
 
@@ -14,6 +16,7 @@ const props = defineProps({
 const emit = defineEmits(['edit', 'delete'])
 
 const clicks = inject('clicks', null)
+const auth = inject('auth', null)
 
 const clickCount = computed(() => {
   if (!clicks) return props.link.clicks || ''
@@ -25,10 +28,305 @@ function handleClick() {
     clicks.recordClick(props.link.id)
   }
 }
+
+// ── Module-level singleton context menu ──────────────
+// Shared across ALL NavCard instances so only one menu can exist
+const activeContextMenu = ref(null) // { linkId, x, y } or null
+const contextMenuStyle = ref({})
+const keepContextOpen = ref(false)
+let contextCloseTimer = null
+const contextMenuLinkId = ref(null) // which link's menu is open
+
+// Per-instance toast state
+const reportToast = ref('')
+const toastIsError = ref(false)
+let toastTimer = null
+
+function handleContextMenu(e) {
+  e.preventDefault()
+  // Close any existing menu first
+  clearTimeout(contextCloseTimer)
+  document.removeEventListener('keydown', onContextMenuKeydown)
+  keepContextOpen.value = false
+
+  document.addEventListener('keydown', onContextMenuKeydown)
+  window.addEventListener('scroll', closeContextMenu, { passive: true, once: true })
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const menuW = 200
+  const menuH = auth?.isAdmin?.value ? 220 : 120
+
+  let x = e.clientX
+  let y = e.clientY
+
+  // Keep menu inside viewport
+  if (x + menuW > vw - 8) x = vw - menuW - 8
+  if (y + menuH > vh - 8) y = vh - menuH - 8
+  if (x < 8) x = 8
+  if (y < 8) y = 8
+
+  contextMenuStyle.value = {
+    position: 'fixed',
+    left: x + 'px',
+    top: y + 'px',
+    zIndex: 10000,
+  }
+  contextMenuLinkId.value = props.link.id
+  activeContextMenu.value = { linkId: props.link.id, x, y }
+}
+
+function closeContextMenu() {
+  clearTimeout(contextCloseTimer)
+  activeContextMenu.value = null
+  contextMenuLinkId.value = null
+  document.removeEventListener('keydown', onContextMenuKeydown)
+  window.removeEventListener('scroll', closeContextMenu)
+}
+
+function onContextMenuMouseEnter() {
+  keepContextOpen.value = true
+  clearTimeout(contextCloseTimer)
+}
+
+function onContextMenuMouseLeave() {
+  keepContextOpen.value = false
+  scheduleContextMenuClose()
+}
+
+function scheduleContextMenuClose() {
+  clearTimeout(contextCloseTimer)
+  contextCloseTimer = setTimeout(() => {
+    if (!keepContextOpen.value) {
+      activeContextMenu.value = null
+      contextMenuLinkId.value = null
+      document.removeEventListener('keydown', onContextMenuKeydown)
+      window.removeEventListener('scroll', closeContextMenu)
+    }
+  }, 200)
+}
+
+function onContextMenuKeydown(e) {
+  if (e.key === 'Escape') closeContextMenu()
+}
+
+async function copyLinkUrl() {
+  try {
+    await navigator.clipboard.writeText(props.link.url)
+    showToast('链接已复制')
+  } catch {
+    // Fallback for older browsers
+    const ta = document.createElement('textarea')
+    ta.value = props.link.url
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    document.body.removeChild(ta)
+    showToast('链接已复制')
+  }
+  closeContextMenu()
+}
+
+async function reportLink() {
+  try {
+    const headers = {}
+    const s = JSON.parse(localStorage.getItem('nax-session') || 'null')
+    if (s?.token) {
+      headers['Content-Type'] = 'application/json'
+      headers.Authorization = `Bearer ${s.token}`
+    }
+    const res = await fetch('/api/clicks/report', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ link_id: props.link.id }),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || '举报失败')
+    showToast(data.message || '举报已提交')
+  } catch (err) {
+    showToast(err.message, true)
+  }
+  closeContextMenu()
+}
+
+async function adminReviewAction(action) {
+  try {
+    const headers = { 'Content-Type': 'application/json' }
+    const s = JSON.parse(localStorage.getItem('nax-session') || 'null')
+    if (s?.token) headers.Authorization = `Bearer ${s.token}`
+    const res = await fetch(`/api/admin/links/review/${encodeURIComponent(props.link.id)}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ action }),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || '操作失败')
+    showToast(data.message || '操作成功')
+  } catch (err) {
+    showToast(err.message, true)
+  }
+  closeContextMenu()
+}
+
+function showToast(msg, isError = false) {
+  reportToast.value = msg
+  toastIsError.value = isError
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { reportToast.value = '' }, 2000)
+}
+
+// ── Show tooltip from context menu ─────────────────
+function showDetailFromContext() {
+  closeContextMenu()
+  // Find the card element to get its rect
+  const card = document.getElementById(`nav-card-${props.link.id}`)
+  if (!card) return
+  const rect = card.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const ttWidth = Math.min(TOOLTIP_WIDTH, vw * 0.9)
+  const ttHeight = 240
+
+  let left = rect.left + rect.width / 2 - ttWidth / 2
+  let top = rect.bottom + TOOLTIP_GAP
+  let transform = 'translateY(0)'
+
+  if (left + ttWidth > vw - 8) left = vw - ttWidth - 8
+  if (left < 8) left = 8
+
+  if (top + ttHeight > vh - 8) {
+    top = rect.top - ttHeight - TOOLTIP_GAP
+    if (top < 8) {
+      left = rect.right + TOOLTIP_GAP
+      top = rect.top + rect.height / 2
+      transform = 'translateY(-50%)'
+      if (left + ttWidth > vw - 8) left = rect.left - ttWidth - TOOLTIP_GAP
+      if (left < 8) left = 8
+    }
+  }
+
+  tooltipStyle.value = {
+    position: 'fixed',
+    left: left + 'px',
+    top: top + 'px',
+    transform,
+    zIndex: 9999,
+  }
+  tooltipFromContext.value = true
+  showTooltip.value = true
+}
+
+// ── Hover tooltip ──────────────────────────────────
+const showTooltip = ref(false)
+const tooltipStyle = ref({})
+const tooltipFromContext = ref(false) // true when shown via right-click "查看详情"
+let hoverTimer = null
+
+const hoverEnabled = computed(() => auth?.hoverEnabled?.value ?? true)
+const hoverDelay = computed(() => auth?.hoverDelay?.value ?? 500)
+
+const TOOLTIP_WIDTH = 320 // w-80 = 320px, max 90vw
+const TOOLTIP_GAP = 12
+
+function handleMouseEnter(e) {
+  if (!hoverEnabled.value) return
+  const target = e.currentTarget
+  clearTimeout(hoverTimer)
+  hoverTimer = setTimeout(() => {
+    if (!target) return
+    const rect = target.getBoundingClientRect()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const ttWidth = Math.min(TOOLTIP_WIDTH, vw * 0.9)
+    const ttHeight = 240 // typical tooltip height
+
+    // Strategy: position below the card (centered) to avoid overlapping
+    // adjacent grid columns. If below overflows, try above. If both overflow,
+    // fall back to the right side.
+    let left, top, transform
+
+    // 1st choice: below the card, horizontally centered on card
+    left = rect.left + rect.width / 2 - ttWidth / 2
+    top = rect.bottom + TOOLTIP_GAP
+    transform = 'translateY(0)'
+
+    // Clamp horizontal to viewport
+    if (left + ttWidth > vw - 8) left = vw - ttWidth - 8
+    if (left < 8) left = 8
+
+    // If below overflows viewport, try above
+    if (top + ttHeight > vh - 8) {
+      top = rect.top - ttHeight - TOOLTIP_GAP
+      // If above also overflows, fall back to right side
+      if (top < 8) {
+        left = rect.right + TOOLTIP_GAP
+        top = rect.top + rect.height / 2
+        transform = 'translateY(-50%)'
+        if (left + ttWidth > vw - 8) {
+          left = rect.left - ttWidth - TOOLTIP_GAP
+        }
+        if (left < 8) left = 8
+        // Vertical clamp for side position
+        if (top - ttHeight / 2 < 8) {
+          top = rect.top
+          transform = 'translateY(0)'
+        } else if (top + ttHeight / 2 > vh - 8) {
+          top = rect.bottom
+          transform = 'translateY(-100%)'
+        }
+      }
+    }
+
+    tooltipStyle.value = {
+      position: 'fixed',
+      left: left + 'px',
+      top: top + 'px',
+      transform,
+      zIndex: 9999,
+    }
+    showTooltip.value = true
+  }, hoverDelay.value)
+}
+
+function handleMouseLeave() {
+  clearTimeout(hoverTimer)
+  showTooltip.value = false
+  tooltipFromContext.value = false
+}
+
+function keepTooltipOpen() {
+  clearTimeout(hoverTimer)
+}
+
+function getReviewBadge() {
+  const status = props.link.review_status
+  if (!status || status === 'approved') return null
+  if (status === 'pending') return { icon: Shield, label: '审核中', color: '#F59E0B' }
+  if (status === 'rejected') return { icon: AlertTriangle, label: '已打回', color: '#EF4444' }
+  if (status === 'banned') return { icon: Ban, label: '已封禁', color: '#DC2626' }
+  return null
+}
+
+function formatDate(d) {
+  if (!d) return ''
+  return new Date(d).toLocaleDateString('zh-CN', {
+    year: 'numeric', month: 'short', day: 'numeric',
+  })
+}
+
+onUnmounted(() => {
+  clearTimeout(hoverTimer)
+  clearTimeout(toastTimer)
+  clearTimeout(contextCloseTimer)
+  document.removeEventListener('keydown', onContextMenuKeydown)
+  window.removeEventListener('scroll', closeContextMenu)
+})
 </script>
 
 <template>
   <a
+    :id="`nav-card-${link.id}`"
     :href="link.url"
     target="_blank"
     rel="noopener noreferrer"
@@ -41,15 +339,18 @@ function handleClick() {
       boxShadow: 'var(--shadow-card)',
     }"
     @click="handleClick"
+    @contextmenu="handleContextMenu"
     @mouseenter="(e) => {
       e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
       e.currentTarget.style.boxShadow = 'var(--shadow-card-hover)';
       e.currentTarget.style.transform = 'translateY(-2px)';
+      handleMouseEnter(e);
     }"
     @mouseleave="(e) => {
       e.currentTarget.style.backgroundColor = 'var(--bg-card)';
       e.currentTarget.style.boxShadow = 'var(--shadow-card)';
       e.currentTarget.style.transform = 'translateY(0)';
+      handleMouseLeave();
     }"
     @mousedown="(e) => {
       e.currentTarget.style.transform = 'scale(0.985)';
@@ -142,4 +443,302 @@ function handleClick() {
       :style="{ background: `linear-gradient(90deg, transparent, var(--accent), transparent)` }"
     ></div>
   </a>
+
+  <!-- Context menu (right-click) -->
+  <Teleport to="body">
+    <!-- Backdrop -->
+    <div
+      v-if="activeContextMenu && contextMenuLinkId === props.link.id"
+      class="fixed inset-0 z-[9998]"
+      @click="closeContextMenu"
+      @touchend.prevent="closeContextMenu"
+    ></div>
+    <!-- Menu -->
+    <Transition name="ctx-menu">
+      <div
+        v-if="activeContextMenu && contextMenuLinkId === props.link.id"
+        class="fixed z-[9999] rounded-[var(--radius-lg)] border shadow-2xl p-1.5 min-w-[180px] space-y-0.5"
+        @mouseenter="onContextMenuMouseEnter"
+        @mouseleave="onContextMenuMouseLeave"
+        :style="{
+          backgroundColor: 'var(--bg-card)',
+          borderColor: 'var(--border-card)',
+          boxShadow: 'var(--shadow-card-hover)',
+          ...contextMenuStyle,
+        }"
+      >
+        <!-- Close button (mobile-friendly) -->
+        <button
+          @click="closeContextMenu"
+          class="w-full flex items-center justify-between px-3 py-1.5 text-xs font-bold rounded-md transition-all duration-150 cursor-pointer md:hidden"
+          :style="{ color: 'var(--text-muted)' }"
+          @mouseenter="(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-badge)'; }"
+          @mouseleave="(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }"
+        >
+          关闭菜单
+          <X :size="12" :stroke-width="1.5" />
+        </button>
+        <div class="border-t md:hidden" :style="{ borderColor: 'var(--border-card)' }"></div>
+        <!-- View details -->
+        <button
+          @click="showDetailFromContext"
+          class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-all duration-150 cursor-pointer text-left"
+          :style="{ color: 'var(--text-primary)' }"
+          @mouseenter="(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-badge)'; }"
+          @mouseleave="(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }"
+        >
+          <Info :size="12" :stroke-width="1.5" />
+          查看详情
+        </button>
+
+        <!-- Copy URL -->
+        <button
+          @click="copyLinkUrl"
+          class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-all duration-150 cursor-pointer text-left"
+          :style="{ color: 'var(--text-primary)' }"
+          @mouseenter="(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-badge)'; }"
+          @mouseleave="(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }"
+        >
+          <Copy :size="12" :stroke-width="1.5" />
+          复制链接
+        </button>
+
+        <!-- Report link (logged-in users) -->
+        <button
+          v-if="auth?.isLoggedIn?.value"
+          @click="reportLink"
+          class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-all duration-150 cursor-pointer text-left"
+          :style="{ color: '#F59E0B' }"
+          @mouseenter="(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-badge)'; }"
+          @mouseleave="(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }"
+        >
+          <Flag :size="12" :stroke-width="1.5" />
+          举报链接
+        </button>
+
+        <!-- Admin review actions -->
+        <template v-if="auth?.isAdmin?.value">
+          <div class="my-1 border-t" :style="{ borderColor: 'var(--border-card)' }"></div>
+          <p class="px-3 py-1 text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+            管理员工具
+          </p>
+          <button
+            v-if="link.review_status !== 'approved'"
+            @click="adminReviewAction('approve')"
+            class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-all duration-150 cursor-pointer text-left"
+            :style="{ color: '#22C55E' }"
+            @mouseenter="(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-badge)'; }"
+            @mouseleave="(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }"
+          >
+            <Check :size="12" :stroke-width="1.5" />
+            批准此链接
+          </button>
+          <button
+            v-if="link.review_status !== 'rejected'"
+            @click="adminReviewAction('reject')"
+            class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-all duration-150 cursor-pointer text-left"
+            :style="{ color: '#F59E0B' }"
+            @mouseenter="(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-badge)'; }"
+            @mouseleave="(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }"
+          >
+            <X :size="12" :stroke-width="1.5" />
+            打回此链接
+          </button>
+          <button
+            v-if="link.review_status !== 'banned'"
+            @click="adminReviewAction('ban')"
+            class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-all duration-150 cursor-pointer text-left"
+            :style="{ color: '#DC2626' }"
+            @mouseenter="(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-badge)'; }"
+            @mouseleave="(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }"
+          >
+            <Ban :size="12" :stroke-width="1.5" />
+            封禁此链接
+          </button>
+        </template>
+      </div>
+    </Transition>
+  </Teleport>
+
+  <!-- Toast -->
+  <Teleport to="body">
+    <Transition name="tooltip">
+      <div
+        v-if="reportToast"
+        class="fixed top-4 right-4 z-[10001] px-4 py-2.5 rounded-lg text-xs font-bold shadow-lg"
+        :style="{ backgroundColor: toastIsError ? '#EF4444' : '#22C55E', color: '#fff' }"
+      >
+        {{ reportToast }}
+      </div>
+    </Transition>
+  </Teleport>
+
+  <!-- Hover tooltip (teleported to body) -->
+  <Teleport to="body">
+    <!-- Backdrop when shown from context menu (mobile-friendly close) -->
+    <div
+      v-if="showTooltip && tooltipFromContext"
+      class="fixed inset-0 z-[9997]"
+      @click="handleMouseLeave"
+      @touchend.prevent="handleMouseLeave"
+    ></div>
+    <Transition name="tooltip">
+      <div
+        v-if="showTooltip"
+        class="fixed rounded-[var(--radius-lg)] border shadow-2xl p-5 w-80 max-w-[90vw] space-y-3"
+        :style="{
+          backgroundColor: 'var(--bg-card)',
+          borderColor: 'var(--border-card)',
+          boxShadow: 'var(--shadow-card-hover)',
+          ...tooltipStyle,
+        }"
+        @mouseenter="keepTooltipOpen"
+        @mouseleave="handleMouseLeave"
+      >
+        <!-- Close button (mobile) -->
+        <button
+          v-if="tooltipFromContext"
+          @click="handleMouseLeave"
+          class="absolute -top-2 -right-2 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer md:hidden shadow-md"
+          style="background-color: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-card);"
+          aria-label="关闭详情"
+        >
+          <X :size="12" :stroke-width="2" />
+        </button>
+        <!-- Title + external link arrow -->
+        <div class="flex items-center gap-2">
+          <IconRenderer
+            :url="link.url"
+            :icon="link.icon"
+            :size="20"
+            :stroke-width="1.5"
+            style="color: var(--icon-color)"
+            class="shrink-0"
+          />
+          <h4 class="text-sm font-bold truncate" :style="{ color: 'var(--text-primary)' }">
+            {{ link.title }}
+          </h4>
+          <a
+            :href="link.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="ml-auto p-1 rounded-lg cursor-pointer transition-all duration-150 hover:opacity-70 shrink-0"
+            :style="{ color: 'var(--accent)' }"
+            @click.stop
+          >
+            <ArrowUpRight :size="16" :stroke-width="2" />
+          </a>
+        </div>
+
+        <!-- Full description -->
+        <p
+          v-if="link.description"
+          class="text-xs leading-relaxed"
+          :style="{ color: 'var(--text-secondary)' }"
+        >
+          {{ link.description }}
+        </p>
+
+        <!-- Tags -->
+        <div v-if="link.tags && link.tags.length > 0" class="flex flex-wrap gap-1">
+          <span
+            v-for="tag in link.tags"
+            :key="tag"
+            class="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+            :style="{
+              backgroundColor: 'var(--bg-badge)',
+              color: 'var(--text-muted)',
+            }"
+          >
+            {{ tag }}
+          </span>
+        </div>
+
+        <!-- Meta info -->
+        <div class="space-y-1.5 pt-1 border-t" :style="{ borderColor: 'var(--border-card)' }">
+          <!-- Owner -->
+          <div v-if="link.owner_username" class="flex items-center gap-1.5">
+            <User :size="11" :stroke-width="1.5" :color="'var(--text-muted)'" />
+            <span class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
+              由 <span class="font-semibold" :style="{ color: 'var(--text-secondary)' }">{{ link.owner_username }}</span> 创建
+            </span>
+          </div>
+          <div v-else class="flex items-center gap-1.5">
+            <User :size="11" :stroke-width="1.5" :color="'var(--text-muted)'" />
+            <span class="text-[10px]" :style="{ color: 'var(--text-muted)' }">系统默认</span>
+          </div>
+
+          <!-- Created date -->
+          <div v-if="link.created_at" class="flex items-center gap-1.5">
+            <Calendar :size="11" :stroke-width="1.5" :color="'var(--text-muted)'" />
+            <span class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
+              创建于 {{ formatDate(link.created_at) }}
+            </span>
+          </div>
+
+          <!-- Visibility -->
+          <div class="flex items-center gap-1.5">
+            <component
+              :is="link.is_public ? Globe : Lock"
+              :size="11"
+              :stroke-width="1.5"
+              :color="'var(--text-muted)'"
+            />
+            <span class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
+              {{ link.is_public ? '公开链接' : '私密链接' }}
+            </span>
+          </div>
+
+          <!-- Review status (if not approved) -->
+          <div v-if="getReviewBadge()" class="flex items-center gap-1.5">
+            <component
+              :is="getReviewBadge().icon"
+              :size="11"
+              :stroke-width="1.5"
+              :color="getReviewBadge().color"
+            />
+            <span class="text-[10px] font-semibold" :style="{ color: getReviewBadge().color }">
+              {{ getReviewBadge().label }}
+            </span>
+            <span
+              v-if="link.review_reason"
+              class="text-[10px] ml-1"
+              :style="{ color: 'var(--text-muted)' }"
+            >
+              — {{ link.review_reason }}
+            </span>
+          </div>
+        </div>
+      </div>
+    </Transition>
+  </Teleport>
 </template>
+
+<style scoped>
+/* Tooltip transition — only animate opacity since position is handled by inline style */
+.tooltip-enter-active {
+  transition: opacity 0.2s ease;
+}
+.tooltip-leave-active {
+  transition: opacity 0.12s ease;
+}
+.tooltip-enter-from,
+.tooltip-leave-to {
+  opacity: 0;
+}
+
+/* Context menu transition */
+.ctx-menu-enter-active {
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.ctx-menu-leave-active {
+  transition: opacity 0.1s ease;
+}
+.ctx-menu-enter-from {
+  opacity: 0;
+  transform: scale(0.95);
+}
+.ctx-menu-leave-to {
+  opacity: 0;
+}
+</style>

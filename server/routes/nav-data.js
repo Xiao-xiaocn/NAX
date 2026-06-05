@@ -72,7 +72,7 @@ router.get('/data', optionalAuth, async (req, res) => {
     let catWhere, linkWhere, catParams, linkParams
 
     if (req.user && req.user.is_admin) {
-      // Admin: see everything
+      // Admin: see everything (including rejected/banned for review purposes)
       catWhere = '1=1'
       linkWhere = '1=1'
       catParams = []
@@ -118,15 +118,30 @@ router.get('/data', optionalAuth, async (req, res) => {
       catParams,
     )
 
+    // Build review status filter for non-admin users
+    let reviewFilter = ''
+    if (!req.user || !req.user.is_admin) {
+      if (req.user) {
+        // Authenticated non-admin: show approved + own pending, hide rejected/banned
+        reviewFilter = " AND (l.review_status = 'approved' OR (l.review_status = 'pending' AND l.user_id = ?))"
+        linkParams.push(req.user.id)
+      } else {
+        // Anonymous: only show approved public links
+        reviewFilter = " AND l.review_status = 'approved'"
+      }
+    }
+    // Admin: no review filter — sees everything
+
     const [links] = await pool.query(
-      `SELECT l.*, COALESCE(c.click_count, 0) AS click_count
+      `SELECT l.*, COALESCE(c.click_count, 0) AS click_count, u.username AS owner_username
        FROM nav_links l
        LEFT JOIN (
          SELECT link_id, COUNT(*) AS click_count
          FROM clicks
          GROUP BY link_id
        ) c ON l.id = c.link_id
-       WHERE ${linkWhere}
+       LEFT JOIN users u ON l.user_id = u.id
+       WHERE ${linkWhere}${reviewFilter}
        ORDER BY l.category_id ASC, l.sort_order ASC, l.id ASC`,
       linkParams,
     )
@@ -155,7 +170,7 @@ router.post('/seed', requireAdmin, async (_req, res) => {
     for (let i = 0; i < categories.length; i++) {
       const c = categories[i]
       const [r] = await pool.query(
-        `INSERT IGNORE INTO categories (id, label, icon, sort_order) VALUES (?, ?, ?, ?)`,
+        `INSERT IGNORE INTO categories (id, label, icon, sort_order, is_public) VALUES (?, ?, ?, ?, 1)`,
         [c.id, c.label, c.icon, i],
       )
       if (r.affectedRows > 0) catCount++
@@ -167,8 +182,8 @@ router.post('/seed', requireAdmin, async (_req, res) => {
       for (let li = 0; li < links.length; li++) {
         const l = links[li]
         const [r] = await pool.query(
-          `INSERT IGNORE INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT IGNORE INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, is_public, review_status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'approved')`,
           [l.id, l.title, l.description, l.url, l.icon, JSON.stringify(l.tags || []), cat.id, li],
         )
         if (r.affectedRows > 0) linkCount++
@@ -322,11 +337,10 @@ router.post('/links', requireAdmin, async (req, res) => {
     const sortOrder = maxRow[0]?.next || 0
 
     await pool.query(
-      `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, is_public)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, is_public, review_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved')`,
       [id, title, description, url, icon, JSON.stringify(tags), category_id, sortOrder, is_public ? 1 : 0],
     )
-
     const [rows] = await pool.query(
       `SELECT l.*, COALESCE(c.click_count, 0) AS click_count
        FROM nav_links l
@@ -606,8 +620,8 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
     const sortOrder = maxRow[0]?.next || 0
 
     await pool.query(
-      `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, user_id, is_public)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, user_id, is_public, review_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
       [id, title, description, url, icon, JSON.stringify(tags), category_id, sortOrder, req.user.id, is_public ? 1 : 0],
     )
 

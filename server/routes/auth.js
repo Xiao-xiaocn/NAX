@@ -24,22 +24,44 @@ function generateCode() {
   return String(Math.floor(100000 + Math.random() * 900000))
 }
 
+// ── GET /api/auth/init-status ──────────────────────
+
+router.get('/init-status', async (_req, res) => {
+  try {
+    const [userCount] = await pool.query('SELECT COUNT(*) AS total FROM users')
+    res.json({ needsSetup: userCount[0].total === 0 })
+  } catch (err) {
+    console.error('[auth/init-status]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
 // ── POST /api/auth/register ───────────────────────
 
 router.post('/register', async (req, res) => {
   try {
-    // Check if registration is enabled
-    const [regRows] = await pool.query(
-      "SELECT setting_value FROM settings WHERE setting_key = 'registration_enabled'"
-    )
-    if (regRows.length > 0 && regRows[0].setting_value === 'false') {
-      return res.status(403).json({ error: '注册功能已被管理员关闭' })
+    // Check if this is the first user (skip code verification for initial setup)
+    const [userCount] = await pool.query('SELECT COUNT(*) AS total FROM users')
+    const isFirstUser = userCount[0].total === 0
+
+    // Check if registration is enabled (only when not initial setup)
+    if (!isFirstUser) {
+      const [regRows] = await pool.query(
+        "SELECT setting_value FROM settings WHERE setting_key = 'registration_enabled'"
+      )
+      if (regRows.length > 0 && regRows[0].setting_value === 'false') {
+        return res.status(403).json({ error: '注册功能已被管理员关闭' })
+      }
     }
 
     const { username, email, password, code } = req.body
 
-    // Validate
-    if (!username || !email || !password || !code) {
+    // Validate common fields
+    if (!username || !email || !password) {
+      return res.status(400).json({ error: isFirstUser ? '用户名、邮箱和密码为必填项' : '所有字段都是必填的' })
+    }
+
+    if (!isFirstUser && !code) {
       return res.status(400).json({ error: '所有字段都是必填的' })
     }
 
@@ -59,16 +81,21 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: '密码长度需在6-64位之间' })
     }
 
-    // Verify code
-    const [codes] = await pool.query(
-      `SELECT * FROM verification_codes
-       WHERE email = ? AND type = 'register' AND used = 0 AND expires_at > NOW()
-       ORDER BY created_at DESC LIMIT 1`,
-      [umail],
-    )
+    // Verify code (skip for first user — initial setup)
+    if (!isFirstUser) {
+      const [codes] = await pool.query(
+        `SELECT * FROM verification_codes
+         WHERE email = ? AND type = 'register' AND used = 0 AND expires_at > NOW()
+         ORDER BY created_at DESC LIMIT 1`,
+        [umail],
+      )
 
-    if (codes.length === 0 || codes[0].code !== code) {
-      return res.status(400).json({ error: '验证码错误或已过期' })
+      if (codes.length === 0 || codes[0].code !== code) {
+        return res.status(400).json({ error: '验证码错误或已过期' })
+      }
+
+      // Mark code as used
+      await pool.query('UPDATE verification_codes SET used = 1 WHERE id = ?', [codes[0].id])
     }
 
     // Check uniqueness
@@ -80,14 +107,7 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: '用户名或邮箱已被注册' })
     }
 
-    // Mark code as used
-    await pool.query('UPDATE verification_codes SET used = 1 WHERE id = ?', [codes[0].id])
-
-    // Check if this is the first user (auto-admin)
-    const [userCount] = await pool.query('SELECT COUNT(*) AS total FROM users')
-    const isFirstUser = userCount[0].total === 0
-
-    // Create user
+    // Create user (first user = super admin)
     const passwordHash = hashPassword(password)
     const [result] = await pool.query(
       `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin) VALUES (?, ?, ?, ?, ?)`,
@@ -98,11 +118,12 @@ router.post('/register', async (req, res) => {
       id: result.insertId, username: uname, email: umail,
       is_admin: isFirstUser, is_super_admin: isFirstUser,
       hide_default_nav: false, can_customize: null,
+      hover_enabled: true, hover_delay: 500,
     }
     const token = signToken(user)
 
     res.status(201).json({
-      message: '注册成功',
+      message: isFirstUser ? '超级管理员账户创建成功' : '注册成功',
       user,
       token,
     })
@@ -142,6 +163,8 @@ router.post('/login', async (req, res) => {
     const isSuperAdmin = !!user.is_super_admin
     const hideDefaultNav = !!user.hide_default_nav
     const canCustomize = user.can_customize
+    const hoverEnabled = user.hover_enabled ?? true
+    const hoverDelay = user.hover_delay ?? 500
 
     const token = signToken({
       id: user.id,
@@ -151,6 +174,8 @@ router.post('/login', async (req, res) => {
       is_super_admin: isSuperAdmin,
       hide_default_nav: hideDefaultNav,
       can_customize: canCustomize,
+      hover_enabled: hoverEnabled,
+      hover_delay: hoverDelay,
     })
 
     res.json({
@@ -159,6 +184,7 @@ router.post('/login', async (req, res) => {
         id: user.id, username: user.username, email: user.email,
         is_admin: isAdmin, is_super_admin: isSuperAdmin,
         hide_default_nav: hideDefaultNav, can_customize: canCustomize,
+        hover_enabled: hoverEnabled, hover_delay: hoverDelay,
       },
       token,
     })
@@ -320,10 +346,10 @@ router.get('/me', async (req, res) => {
       return res.status(401).json({ error: '登录已过期，请重新登录' })
     }
 
-    // Check is_admin, is_super_admin, hide_default_nav, can_customize from DB
+    // Check is_admin, is_super_admin, hide_default_nav, can_customize, hover fields from DB
     try {
       const [rows] = await pool.query(
-        'SELECT is_admin, is_super_admin, hide_default_nav, can_customize FROM users WHERE id = ?',
+        'SELECT is_admin, is_super_admin, hide_default_nav, can_customize, hover_enabled, hover_delay FROM users WHERE id = ?',
         [user.id],
       )
       if (rows.length > 0) {
@@ -331,6 +357,8 @@ router.get('/me', async (req, res) => {
         user.is_super_admin = !!rows[0].is_super_admin
         user.hide_default_nav = !!rows[0].hide_default_nav
         user.can_customize = rows[0].can_customize
+        user.hover_enabled = rows[0].hover_enabled ?? true
+        user.hover_delay = rows[0].hover_delay ?? 500
       }
     } catch { /* ignore — non-critical */ }
 
@@ -345,13 +373,23 @@ router.get('/me', async (req, res) => {
 
 router.put('/me/preferences', requireAuth, async (req, res) => {
   try {
-    const { hide_default_nav } = req.body
+    const { hide_default_nav, hover_enabled, hover_delay } = req.body
 
     const updates = []
     const params = []
     if (hide_default_nav !== undefined) {
       updates.push('hide_default_nav = ?')
       params.push(hide_default_nav ? 1 : 0)
+    }
+    if (hover_enabled !== undefined) {
+      updates.push('hover_enabled = ?')
+      params.push(hover_enabled ? 1 : 0)
+    }
+    if (hover_delay !== undefined) {
+      // Clamp hover delay to 200-2000ms
+      const delay = Math.max(200, Math.min(2000, Number(hover_delay) || 500))
+      updates.push('hover_delay = ?')
+      params.push(delay)
     }
 
     if (updates.length === 0) {
@@ -366,7 +404,7 @@ router.put('/me/preferences', requireAuth, async (req, res) => {
 
     // Return updated preferences
     const [rows] = await pool.query(
-      'SELECT hide_default_nav, can_customize FROM users WHERE id = ?',
+      'SELECT hide_default_nav, can_customize, hover_enabled, hover_delay FROM users WHERE id = ?',
       [req.user.id],
     )
 
@@ -375,6 +413,8 @@ router.put('/me/preferences', requireAuth, async (req, res) => {
       preferences: {
         hide_default_nav: !!rows[0]?.hide_default_nav,
         can_customize: rows[0]?.can_customize,
+        hover_enabled: rows[0]?.hover_enabled ?? true,
+        hover_delay: rows[0]?.hover_delay ?? 500,
       },
     })
   } catch (err) {

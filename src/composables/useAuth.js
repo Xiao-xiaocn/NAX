@@ -29,6 +29,8 @@ function saveSession(user, token) {
       is_super_admin: user.is_super_admin || false,
       hide_default_nav: user.hide_default_nav || false,
       can_customize: user.can_customize ?? null,
+      hover_enabled: user.hover_enabled ?? true,
+      hover_delay: user.hover_delay ?? 500,
       expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
     }),
   )
@@ -76,7 +78,10 @@ const isAdmin = ref(hasSession ? stored.is_admin : false)
 const isSuperAdmin = ref(hasSession ? stored.is_super_admin : false)
 const hideDefaultNav = ref(hasSession ? stored.hide_default_nav : false)
 const canCustomize = ref(hasSession ? stored.can_customize ?? null : null)
+const hoverEnabled = ref(hasSession ? stored.hover_enabled ?? true : true)
+const hoverDelay = ref(hasSession ? stored.hover_delay ?? 500 : 500)
 const isLoggedIn = ref(hasSession)
+const needsSetup = ref(false)   // true when no users exist (initial setup mode)
 const showModal = ref(false)
 const loginTab = ref('login') // 'login' | 'register' | 'forgot'
 const pendingCodeEmail = ref('') // email that just received a code
@@ -88,6 +93,8 @@ export function useAuth() {
   })
 
   function openLogin(tab = 'login') {
+    // If setup needed, always show register tab
+    if (needsSetup.value) tab = 'register'
     loginTab.value = tab
     showModal.value = true
   }
@@ -95,6 +102,22 @@ export function useAuth() {
   function closeLogin() {
     showModal.value = false
     loginTab.value = 'login'
+  }
+
+  /**
+   * Check if the system needs initial setup (no users exist).
+   */
+  async function checkInitStatus() {
+    try {
+      const res = await fetch(`${API_BASE}/init-status`)
+      if (res.ok) {
+        const data = await res.json()
+        needsSetup.value = data.needsSetup === true
+      }
+    } catch {
+      // Assume setup not needed on error (server may be down)
+      needsSetup.value = false
+    }
   }
 
   /**
@@ -111,6 +134,8 @@ export function useAuth() {
     isSuperAdmin.value = data.user.is_super_admin || false
     hideDefaultNav.value = data.user.hide_default_nav || false
     canCustomize.value = data.user.can_customize ?? null
+    hoverEnabled.value = data.user.hover_enabled ?? true
+    hoverDelay.value = data.user.hover_delay ?? 500
     isLoggedIn.value = true
     saveSession(data.user, data.token)
     return data.user
@@ -130,7 +155,10 @@ export function useAuth() {
     isSuperAdmin.value = data.user.is_super_admin || false
     hideDefaultNav.value = data.user.hide_default_nav || false
     canCustomize.value = data.user.can_customize ?? null
+    hoverEnabled.value = data.user.hover_enabled ?? true
+    hoverDelay.value = data.user.hover_delay ?? 500
     isLoggedIn.value = true
+    needsSetup.value = false  // Setup complete
     saveSession(data.user, data.token)
     pendingCodeEmail.value = ''
     return data.user
@@ -197,6 +225,8 @@ export function useAuth() {
           isSuperAdmin.value = false
           hideDefaultNav.value = false
           canCustomize.value = null
+          hoverEnabled.value = true
+          hoverDelay.value = 500
           isLoggedIn.value = false
           return null
         }
@@ -209,6 +239,8 @@ export function useAuth() {
       isSuperAdmin.value = data.user.is_super_admin || false
       hideDefaultNav.value = data.user.hide_default_nav || false
       canCustomize.value = data.user.can_customize ?? null
+      hoverEnabled.value = data.user.hover_enabled ?? true
+      hoverDelay.value = data.user.hover_delay ?? 500
       isLoggedIn.value = true
       // Update session with latest fields (re-use existing token)
       saveSession(data.user, s.token)
@@ -237,6 +269,8 @@ export function useAuth() {
     isSuperAdmin.value = false
     hideDefaultNav.value = false
     canCustomize.value = null
+    hoverEnabled.value = true
+    hoverDelay.value = 500
     isLoggedIn.value = false
     clearSession()
     showModal.value = false
@@ -270,6 +304,8 @@ export function useAuth() {
       if (data.preferences) {
         hideDefaultNav.value = data.preferences.hide_default_nav || false
         canCustomize.value = data.preferences.can_customize ?? null
+        hoverEnabled.value = data.preferences.hover_enabled ?? true
+        hoverDelay.value = data.preferences.hover_delay ?? 500
       }
 
       // Update session
@@ -277,6 +313,8 @@ export function useAuth() {
       if (session) {
         session.hide_default_nav = hideDefaultNav.value
         session.can_customize = canCustomize.value
+        session.hover_enabled = hoverEnabled.value
+        session.hover_delay = hoverDelay.value
         saveSession(session, session.token)
       }
 
@@ -297,7 +335,11 @@ export function useAuth() {
     isSuperAdmin,
     hideDefaultNav,
     canCustomize,
+    hoverEnabled,
+    hoverDelay,
     isLoggedIn,
+    needsSetup,
+    checkInitStatus,
     currentUserId,
     showModal,
     loginTab,

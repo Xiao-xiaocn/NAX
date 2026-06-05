@@ -3,6 +3,7 @@ import { inject, ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   X, Settings, User, Palette, LogIn, LogOut, UserPlus,
   Monitor, Moon, Sparkles, Zap, Search, Check, EyeOff, Eye,
+  MousePointerClick, Clock,
 } from '@lucide/vue'
 import { useSidebar } from '../composables/useSidebar'
 import { useNavData } from '../composables/useNavData'
@@ -46,6 +47,30 @@ async function toggleHideDefault() {
     console.error('[RightSidebar] Failed to save preference:', err)
   } finally {
     savingPrefs.value = false
+  }
+}
+
+const hoverDelayOptions = [
+  { value: 200, label: '200ms — 即时' },
+  { value: 500, label: '500ms — 默认' },
+  { value: 1000, label: '1000ms — 稍慢' },
+  { value: 1500, label: '1500ms — 延迟' },
+]
+
+async function toggleHoverEnabled() {
+  try {
+    const newVal = !auth.hoverEnabled.value
+    await auth.updatePreferences({ hover_enabled: newVal })
+  } catch (err) {
+    console.error('[RightSidebar] Failed to save hover preference:', err)
+  }
+}
+
+async function setHoverDelay(delay) {
+  try {
+    await auth.updatePreferences({ hover_delay: delay })
+  } catch (err) {
+    console.error('[RightSidebar] Failed to save hover delay:', err)
   }
 }
 
@@ -275,6 +300,99 @@ function handleLoginClick(tab) {
                 <component :is="auth.hideDefaultNav.value ? EyeOff : Eye" :size="18" :stroke-width="1.5" class="shrink-0" />
                 <span class="truncate">{{ savingPrefs ? '保存中…' : (auth.hideDefaultNav.value ? '仅显示我的导航' : '显示全部导航') }}</span>
               </button>
+            </div>
+          </section>
+
+          <!-- ═══ Hover Tooltip Section (always visible when logged in) ═══ -->
+          <section v-if="isLoggedIn" class="space-y-3.5">
+            <div class="flex items-center gap-2">
+              <MousePointerClick :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+              <h4
+                class="text-[11px] font-bold uppercase tracking-wider"
+                :style="{ color: 'var(--text-muted)' }"
+              >
+                悬停提示
+              </h4>
+            </div>
+
+            <div
+              class="p-4 rounded-[var(--radius-md)] border space-y-3.5"
+              :style="{
+                backgroundColor: 'var(--bg-secondary)',
+                borderColor: 'var(--border-card)',
+              }"
+            >
+              <p class="text-xs leading-relaxed" :style="{ color: 'var(--text-muted)' }">
+                鼠标悬停在链接上时显示详细信息（描述、创建者、标签等）。
+              </p>
+
+              <!-- Enable/disable toggle -->
+              <button
+                @click="toggleHoverEnabled"
+                class="w-full flex items-center gap-3 px-4 py-3 text-sm font-semibold rounded-[var(--radius-md)] transition-all duration-200 cursor-pointer select-none border text-left"
+                :style="{
+                  backgroundColor: auth.hoverEnabled.value ? 'var(--accent-soft)' : 'var(--bg-secondary)',
+                  color: auth.hoverEnabled.value ? 'var(--accent)' : 'var(--text-secondary)',
+                  borderColor: auth.hoverEnabled.value ? 'var(--accent)' : 'var(--border-card)',
+                }"
+                @mouseenter="(e) => {
+                  if (!auth.hoverEnabled.value) {
+                    e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
+                    e.currentTarget.style.color = 'var(--text-primary)';
+                  }
+                }"
+                @mouseleave="(e) => {
+                  if (!auth.hoverEnabled.value) {
+                    e.currentTarget.style.backgroundColor = 'var(--bg-secondary)';
+                    e.currentTarget.style.color = 'var(--text-secondary)';
+                  }
+                }"
+              >
+                <component :is="auth.hoverEnabled.value ? MousePointerClick : EyeOff" :size="18" :stroke-width="1.5" class="shrink-0" />
+                <span class="truncate">{{ auth.hoverEnabled.value ? '悬停提示：开启' : '悬停提示：关闭' }}</span>
+              </button>
+
+              <!-- Delay selector -->
+              <div class="space-y-1.5">
+                <div class="flex items-center gap-1.5">
+                  <Clock :size="11" :stroke-width="1.5" :color="'var(--text-muted)'" />
+                  <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+                    显示延迟
+                  </span>
+                </div>
+                <div class="space-y-1">
+                  <button
+                    v-for="opt in hoverDelayOptions"
+                    :key="opt.value"
+                    @click="setHoverDelay(opt.value)"
+                    class="w-full flex items-center gap-2 px-3 py-1.5 text-xs rounded-md transition-all duration-150 cursor-pointer select-none border text-left"
+                    :style="{
+                      backgroundColor: auth.hoverDelay.value === opt.value ? 'var(--accent-soft)' : 'transparent',
+                      color: auth.hoverDelay.value === opt.value ? 'var(--accent)' : 'var(--text-muted)',
+                      borderColor: auth.hoverDelay.value === opt.value ? 'var(--accent)' : 'transparent',
+                    }"
+                    @mouseenter="(e) => {
+                      if (auth.hoverDelay.value !== opt.value) {
+                        e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
+                      }
+                    }"
+                    @mouseleave="(e) => {
+                      if (auth.hoverDelay.value !== opt.value) {
+                        e.currentTarget.style.backgroundColor = 'transparent';
+                      }
+                    }"
+                  >
+                    <span class="truncate">{{ opt.label }}</span>
+                    <Check
+                      v-if="auth.hoverDelay.value === opt.value"
+                      :size="12"
+                      :stroke-width="2.5"
+                      :color="'var(--accent)'"
+                      class="shrink-0 ml-auto"
+                    />
+                  </button>
+                </div>
+              </div>
             </div>
           </section>
 

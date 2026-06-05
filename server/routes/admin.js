@@ -682,4 +682,136 @@ function fillDailyGaps(rows) {
   return result
 }
 
+// ── GET /api/admin/links/review ──────────────────────
+// List all links with review info (admin only)
+
+router.get('/links/review', async (req, res) => {
+  try {
+    const { status, user_id } = req.query
+    const validStatuses = ['pending', 'approved', 'rejected', 'banned']
+
+    let query = `
+      SELECT l.*, u.username AS owner_username,
+             r.username AS reviewer_username,
+             COALESCE(c.click_count, 0) AS click_count
+      FROM nav_links l
+      LEFT JOIN users u ON l.user_id = u.id
+      LEFT JOIN users r ON l.reviewed_by = r.id
+      LEFT JOIN (
+        SELECT link_id, COUNT(*) AS click_count
+        FROM clicks
+        GROUP BY link_id
+      ) c ON l.id = c.link_id
+    `
+    const conditions = []
+    const params = []
+
+    if (status && validStatuses.includes(status)) {
+      conditions.push('l.review_status = ?')
+      params.push(status)
+    }
+
+    if (user_id) {
+      conditions.push('l.user_id = ?')
+      params.push(Number(user_id))
+    }
+
+    if (conditions.length > 0) {
+      query += ' WHERE ' + conditions.join(' AND ')
+    }
+
+    query += ' ORDER BY l.review_status ASC, l.created_at DESC'
+
+    const [links] = await pool.query(query, params)
+
+    // Parse tags JSON
+    for (const link of links) {
+      if (typeof link.tags === 'string') {
+        try { link.tags = JSON.parse(link.tags) } catch { link.tags = [] }
+      }
+    }
+
+    // Count by status
+    const [counts] = await pool.query(
+      'SELECT review_status, COUNT(*) AS count FROM nav_links GROUP BY review_status'
+    )
+    const statusCounts = {}
+    for (const r of counts) {
+      statusCounts[r.review_status] = r.count
+    }
+
+    res.json({
+      links,
+      statusCounts: {
+        pending: statusCounts.pending || 0,
+        approved: statusCounts.approved || 0,
+        rejected: statusCounts.rejected || 0,
+        banned: statusCounts.banned || 0,
+      },
+    })
+  } catch (err) {
+    console.error('[admin/links/review]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── PUT /api/admin/links/review/:linkId ──────────────
+// Approve, reject, or ban a link
+
+router.put('/links/review/:linkId', async (req, res) => {
+  try {
+    const { linkId } = req.params
+    const { action, reason } = req.body
+
+    const validActions = ['approve', 'reject', 'ban']
+    if (!validActions.includes(action)) {
+      return res.status(400).json({ error: 'action 必须为 approve, reject 或 ban' })
+    }
+
+    // Verify link exists
+    const [existing] = await pool.query('SELECT * FROM nav_links WHERE id = ?', [linkId])
+    if (existing.length === 0) {
+      return res.status(404).json({ error: '链接不存在' })
+    }
+
+    const reviewStatus = action === 'approve' ? 'approved' : (action === 'reject' ? 'rejected' : 'banned')
+
+    await pool.query(
+      `UPDATE nav_links
+       SET review_status = ?, review_reason = ?, reviewed_by = ?, reviewed_at = NOW()
+       WHERE id = ?`,
+      [reviewStatus, reason || null, req.user.id, linkId],
+    )
+
+    // Fetch updated link
+    const [rows] = await pool.query(
+      `SELECT l.*, u.username AS owner_username,
+              r.username AS reviewer_username,
+              COALESCE(c.click_count, 0) AS click_count
+       FROM nav_links l
+       LEFT JOIN users u ON l.user_id = u.id
+       LEFT JOIN users r ON l.reviewed_by = r.id
+       LEFT JOIN (
+         SELECT link_id, COUNT(*) AS click_count
+         FROM clicks
+         GROUP BY link_id
+       ) c ON l.id = c.link_id
+       WHERE l.id = ?`,
+      [linkId],
+    )
+    if (typeof rows[0]?.tags === 'string') {
+      try { rows[0].tags = JSON.parse(rows[0].tags) } catch { rows[0].tags = [] }
+    }
+
+    const actionLabels = { approve: '已批准', reject: '已打回', ban: '已封禁' }
+    res.json({
+      message: `链接 "${existing[0].title}" ${actionLabels[action]}`,
+      link: rows[0],
+    })
+  } catch (err) {
+    console.error('[admin/links/review]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
 export default router

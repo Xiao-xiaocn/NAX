@@ -23,6 +23,8 @@ export function signToken(user) {
     is_super_admin: user.is_super_admin || false,
     hide_default_nav: user.hide_default_nav || false,
     can_customize: user.can_customize ?? null,
+    hover_enabled: user.hover_enabled ?? true,
+    hover_delay: user.hover_delay ?? 500,
     iat: Date.now(),
     exp: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
   }
@@ -111,7 +113,7 @@ export async function requireSuperAdmin(req, res, next) {
     if (rows.length === 0) {
       return res.status(401).json({ error: '用户不存在' })
     }
-    if (!rows[0].is_admin) {
+    if (!rows[0].is_admin && !rows[0].is_super_admin) {
       return res.status(403).json({ error: '无权访问，需要管理员权限' })
     }
     if (!rows[0].is_super_admin) {
@@ -150,17 +152,17 @@ export async function requireAdmin(req, res, next) {
     return res.status(401).json({ error: '登录已过期，请重新登录' })
   }
 
-  // Check is_admin in database
+  // Check is_admin / is_super_admin in database
   try {
     const [rows] = await pool.query(
-      'SELECT is_admin FROM users WHERE id = ?',
+      'SELECT is_admin, is_super_admin FROM users WHERE id = ?',
       [user.id],
     )
-    if (rows.length === 0 || !rows[0].is_admin) {
+    if (rows.length === 0 || (!rows[0].is_admin && !rows[0].is_super_admin)) {
       return res.status(403).json({ error: '无权访问，需要管理员权限' })
     }
     req.user = user
-    req.user.is_admin = true
+    req.user.is_admin = !!(rows[0].is_admin || rows[0].is_super_admin)
     next()
   } catch (err) {
     console.error('[auth/requireAdmin]', err)

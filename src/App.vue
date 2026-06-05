@@ -21,6 +21,7 @@ const theme = useTheme()
 const { navLinks, categories, fetchNavData } = useNavData()
 const search = useSearch(navLinks, categories)
 const auth = useAuth()
+const { checkInitStatus } = auth
 const sidebar = useSidebar()
 const clicks = useClicks()
 const { editMode } = useEditMode()
@@ -36,14 +37,19 @@ provide('navLinks', { navLinks, categories })
 provide('editMode', editMode)
 provide('siteSettings', siteSettings)
 
-// On mount: fetch site settings first, then everything else
+// On mount: check init status first, then everything else
 onMounted(async () => {
+  await auth.checkInitStatus()
   await siteSettings.fetchSiteSettings()
   siteSettings.applyBranding()
   theme.applyDefaultTheme()
   auth.verifySession()
   fetchNavData()
   clicks.fetchStats()
+  // Auto-open login if system needs initial setup
+  if (auth.needsSetup.value && !auth.isLoggedIn.value) {
+    auth.openLogin('register')
+  }
 })
 </script>
 

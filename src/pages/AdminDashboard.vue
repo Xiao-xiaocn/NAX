@@ -3,13 +3,14 @@ import { ref, reactive, onMounted, computed, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ArrowLeft, ArrowDown, Users, MousePointerClick, Globe, TrendingUp,
-  Trash2, Shield, Crown, BarChart3, Calendar,
+  Trash2, Shield, ShieldCheck, Crown, BarChart3, Calendar,
   RefreshCw, Search, Loader2, AlertTriangle, Layout,
   Save, EyeOff, Globe2, Lock, Settings,
   Mail, Server, UserPlus, UserX, UserCog,
 } from '@lucide/vue'
 import NavEditorTab from '../components/admin/NavEditorTab.vue'
 import PermissionsTab from '../components/admin/PermissionsTab.vue'
+import LinkReviewTab from '../components/admin/LinkReviewTab.vue'
 
 const router = useRouter()
 const auth = inject('auth', null)
@@ -19,6 +20,7 @@ const tabs = computed(() => {
   const all = [
     { id: 'overview', label: '概览', icon: BarChart3 },
     { id: 'nav', label: '导航编辑', icon: Layout },
+    { id: 'review', label: '链接审核', icon: ShieldCheck },
     { id: 'users', label: '用户', icon: Users, superOnly: true },
     { id: 'permissions', label: '权限', icon: Shield },
     { id: 'clicks', label: '点击记录', icon: MousePointerClick },
@@ -686,6 +688,19 @@ onMounted(fetchAll)
             {{ userSearch ? '无匹配用户' : '暂无用户' }}
           </div>
         </div>
+      </section>
+      </template>
+
+      <!-- ═══════════ LINK REVIEW TAB ═══════════ -->
+      <template v-if="activeTab === 'review'">
+      <section>
+        <div class="flex items-center gap-2 mb-4 mt-8">
+          <ShieldCheck :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+            链接审核
+          </h2>
+        </div>
+        <LinkReviewTab />
       </section>
       </template>
 

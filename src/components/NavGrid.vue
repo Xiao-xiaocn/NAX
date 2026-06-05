@@ -1,7 +1,7 @@
 <script setup>
 import { inject, ref, computed } from 'vue'
 import {
-  Search, Pencil, Trash2, Plus,
+  Search, Pencil, Trash2, Plus, Globe, Lock,
 } from '@lucide/vue'
 import { useEditMode } from '../composables/useEditMode'
 import { useNavData } from '../composables/useNavData'
@@ -224,24 +224,61 @@ const addLinkCategory = ref(null)
           </button>
         </div>
 
-        <!-- Category grid -->
-        <div
-          class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5"
-        >
-          <div
-            v-for="link in group.links"
-            :key="link.id"
-            class="animate-fade-in"
-          >
-            <NavCard
-              :link="link"
-              :edit-mode="editMode"
-              :is-owner="isLinkOwner(link)"
-              @edit="openEditLink"
-              @delete="handleDeleteLink"
-            />
-          </div>
-        </div>
+        <!-- Links split into public/private sub-groups -->
+        <template v-for="section in [
+          { key: 'public', label: '公共', icon: Globe, links: group.links.filter(l => l.is_public) },
+          { key: 'private', label: '私人', icon: Lock, links: group.links.filter(l => !l.is_public) },
+        ]" :key="section.key">
+          <!-- Private section only shown to logged-in users -->
+          <template v-if="section.links.length > 0 && (section.key === 'public' || auth?.isLoggedIn?.value)">
+            <!-- Sub-header for public/private -->
+            <div
+              v-if="group.links.some(l => l.is_public) && group.links.some(l => !l.is_public)"
+              class="flex items-center gap-1.5 pt-2"
+            >
+              <component
+                :is="section.icon"
+                :size="10"
+                :stroke-width="1.5"
+                :color="'var(--text-muted)'"
+              />
+              <span
+                class="text-[10px] font-bold uppercase tracking-wider"
+                :style="{ color: 'var(--text-muted)' }"
+              >
+                {{ section.label }}
+              </span>
+              <span
+                class="text-[9px] font-mono px-1 rounded"
+                :style="{
+                  backgroundColor: 'var(--bg-badge)',
+                  color: 'var(--text-muted)',
+                }"
+              >
+                {{ section.links.length }}
+              </span>
+            </div>
+
+            <!-- Section grid -->
+            <div
+              class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5"
+            >
+              <div
+                v-for="link in section.links"
+                :key="link.id"
+                class="animate-fade-in"
+              >
+                <NavCard
+                  :link="link"
+                  :edit-mode="editMode"
+                  :is-owner="isLinkOwner(link)"
+                  @edit="openEditLink"
+                  @delete="handleDeleteLink"
+                />
+              </div>
+            </div>
+          </template>
+        </template>
       </section>
     </template>
 

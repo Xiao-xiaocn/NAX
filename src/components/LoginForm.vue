@@ -15,6 +15,7 @@ const {
 
 const siteSettings = inject('siteSettings', null)
 const registrationEnabled = computed(() => siteSettings?.registrationEnabled?.value !== false)
+const needsSetup = computed(() => auth.needsSetup?.value === true)
 
 // ── Tab state ──────────────────────────────────
 const activeTab = ref(auth.loginTab.value) // 'login' | 'register' | 'forgot'
@@ -161,8 +162,11 @@ async function handleRegister() {
   const emailErr = validateEmail(registerForm.email)
   if (emailErr) { errorMsg.value = emailErr; return }
 
-  const codeErr = validateCode(registerForm.code)
-  if (codeErr) { errorMsg.value = codeErr; return }
+  // Skip code validation in initial setup mode
+  if (!needsSetup.value) {
+    const codeErr = validateCode(registerForm.code)
+    if (codeErr) { errorMsg.value = codeErr; return }
+  }
 
   const passErr = validatePassword(registerForm.password)
   if (passErr) { errorMsg.value = passErr; return }
@@ -183,10 +187,10 @@ async function handleRegister() {
       username: registerForm.username,
       email: registerForm.email,
       password: registerForm.password,
-      code: registerForm.code,
+      code: needsSetup.value ? '000000' : registerForm.code,  // dummy code for setup
     })
     formState.value = 'success'
-    successMsg.value = `注册成功，欢迎 ${auth.currentUser.value}`
+    successMsg.value = needsSetup.value ? '超级管理员账户创建成功！' : `注册成功，欢迎 ${auth.currentUser.value}`
     setTimeout(() => {
       handleClose()
     }, 1200)
@@ -289,6 +293,7 @@ function handleClose() {
 
 function switchTab(tab) {
   if (formState.value === 'loading') return
+  if (needsSetup.value && tab !== 'register') return  // Force register in setup mode
   if (tab === 'register' && !registrationEnabled.value) return
   resetAll()
   activeTab.value = tab
@@ -428,37 +433,47 @@ const codeCooldownText = computed(() =>
             class="flex border-b"
             :style="{ borderColor: 'var(--border-card)' }"
           >
-            <button
-              @click="switchTab('login')"
-              class="flex-1 flex items-center justify-center gap-2 py-3.5 text-sm font-bold transition-all duration-200 cursor-pointer select-none relative"
-              :style="{
-                color: activeTab === 'login' ? 'var(--accent)' : 'var(--text-muted)',
-              }"
-            >
-              <LogIn :size="16" :stroke-width="2" />
-              登录
-              <span
-                v-if="activeTab === 'login'"
-                class="absolute bottom-0 left-1/4 right-1/4 h-0.5 rounded-full"
-                :style="{ backgroundColor: 'var(--accent)' }"
-              ></span>
-            </button>
-            <button
-              v-if="registrationEnabled"
-              @click="switchTab('register')"
-              class="flex-1 flex items-center justify-center gap-2 py-3.5 text-sm font-bold transition-all duration-200 cursor-pointer select-none relative"
-              :style="{
-                color: activeTab === 'register' ? 'var(--accent)' : 'var(--text-muted)',
-              }"
-            >
-              <UserPlus :size="16" :stroke-width="2" />
-              注册
-              <span
-                v-if="activeTab === 'register'"
-                class="absolute bottom-0 left-1/4 right-1/4 h-0.5 rounded-full"
-                :style="{ backgroundColor: 'var(--accent)' }"
-              ></span>
-            </button>
+            <!-- Setup mode: only show register tab -->
+            <template v-if="needsSetup">
+              <div class="flex-1 flex items-center justify-center gap-2 py-3.5">
+                <Shield :size="16" :stroke-width="2" :color="'var(--accent)'" />
+                <span class="text-sm font-bold" :style="{ color: 'var(--accent)' }">创建管理员账户</span>
+              </div>
+            </template>
+            <!-- Normal mode: show login + register tabs -->
+            <template v-else>
+              <button
+                @click="switchTab('login')"
+                class="flex-1 flex items-center justify-center gap-2 py-3.5 text-sm font-bold transition-all duration-200 cursor-pointer select-none relative"
+                :style="{
+                  color: activeTab === 'login' ? 'var(--accent)' : 'var(--text-muted)',
+                }"
+              >
+                <LogIn :size="16" :stroke-width="2" />
+                登录
+                <span
+                  v-if="activeTab === 'login'"
+                  class="absolute bottom-0 left-1/4 right-1/4 h-0.5 rounded-full"
+                  :style="{ backgroundColor: 'var(--accent)' }"
+                ></span>
+              </button>
+              <button
+                v-if="registrationEnabled"
+                @click="switchTab('register')"
+                class="flex-1 flex items-center justify-center gap-2 py-3.5 text-sm font-bold transition-all duration-200 cursor-pointer select-none relative"
+                :style="{
+                  color: activeTab === 'register' ? 'var(--accent)' : 'var(--text-muted)',
+                }"
+              >
+                <UserPlus :size="16" :stroke-width="2" />
+                注册
+                <span
+                  v-if="activeTab === 'register'"
+                  class="absolute bottom-0 left-1/4 right-1/4 h-0.5 rounded-full"
+                  :style="{ backgroundColor: 'var(--accent)' }"
+                ></span>
+              </button>
+            </template>
           </div>
 
           <!-- Forgot password header -->
@@ -662,6 +677,16 @@ const codeCooldownText = computed(() =>
             class="px-6 sm:px-8 pb-8 pt-6 space-y-4"
             @submit.prevent="handleRegister"
           >
+            <!-- Setup banner -->
+            <div
+              v-if="needsSetup"
+              class="flex items-start gap-2 p-3 rounded-lg text-xs leading-relaxed animate-scale-in"
+              :style="{ backgroundColor: 'rgba(99,102,241,0.08)', color: 'var(--accent)' }"
+            >
+              <Shield :size="14" :stroke-width="2" class="shrink-0 mt-0.5" />
+              <span>系统检测到这是首次启动，无需邮箱验证码，直接填写信息即可创建超级管理员账户。</span>
+            </div>
+
             <!-- Username -->
             <div class="space-y-1.5">
               <label
@@ -740,6 +765,7 @@ const codeCooldownText = computed(() =>
                   />
                 </div>
                 <button
+                  v-if="!needsSetup"
                   type="button"
                   :disabled="codeCooldown > 0 || isSubmitting"
                   class="shrink-0 px-3 text-xs font-bold rounded-[var(--radius-md)] transition-all duration-200 cursor-pointer border disabled:opacity-40 disabled:cursor-not-allowed"
@@ -761,8 +787,8 @@ const codeCooldownText = computed(() =>
               </div>
             </div>
 
-            <!-- Verification code -->
-            <div class="space-y-1.5">
+            <!-- Verification code (hidden in setup mode) -->
+            <div v-if="!needsSetup" class="space-y-1.5">
               <label
                 for="reg-code"
                 class="text-[11px] font-bold uppercase tracking-wider"
@@ -948,9 +974,10 @@ const codeCooldownText = computed(() =>
                 class="animate-spin"
                 :color="'var(--text-muted)'"
               />
-              <UserPlus v-else :size="16" :stroke-width="2" />
+              <Shield v-if="needsSetup && !isSubmitting" :size="16" :stroke-width="2" />
+              <UserPlus v-else-if="!needsSetup && !isSubmitting" :size="16" :stroke-width="2" />
               <span v-if="isSubmitting">注册中...</span>
-              <span v-else>注册</span>
+              <span v-else>{{ needsSetup ? '创建超级管理员账户' : '注册' }}</span>
             </button>
           </form>
 

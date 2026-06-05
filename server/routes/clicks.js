@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import pool from '../db.js'
-import { optionalAuth } from '../middleware/auth.js'
+import { optionalAuth, requireAuth } from '../middleware/auth.js'
 
 const router = Router()
 
@@ -147,6 +147,51 @@ router.get('/recent', async (req, res) => {
     res.json({ clicks: rows })
   } catch (err) {
     console.error('[clicks/recent]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── POST /api/clicks/report ────────────────────────
+// Users can report a link for admin review
+// Sets review_status to 'pending' and stores the reason
+
+router.post('/report', requireAuth, async (req, res) => {
+  try {
+    const { link_id, reason } = req.body
+
+    if (!link_id) {
+      return res.status(400).json({ error: 'link_id is required' })
+    }
+
+    // Verify link exists
+    const [links] = await pool.query('SELECT id, title, review_status FROM nav_links WHERE id = ?', [link_id])
+    if (links.length === 0) {
+      return res.status(404).json({ error: '链接不存在' })
+    }
+
+    const link = links[0]
+
+    // Don't re-report already pending/approved links
+    if (link.review_status === 'pending') {
+      return res.json({ message: '该链接已在审核队列中，感谢您的举报' })
+    }
+
+    // If already banned, don't allow re-reporting
+    if (link.review_status === 'banned') {
+      return res.json({ message: '该链接已被封禁' })
+    }
+
+    // Set to pending with reason from user
+    await pool.query(
+      `UPDATE nav_links
+       SET review_status = 'pending', review_reason = ?, reviewed_by = NULL, reviewed_at = NULL
+       WHERE id = ?`,
+      [reason || `用户 ${req.user.username} 举报`, link_id],
+    )
+
+    res.json({ message: `链接 "${link.title}" 已提交审核，感谢您的举报` })
+  } catch (err) {
+    console.error('[clicks/report]', err)
     res.status(500).json({ error: '服务器内部错误' })
   }
 })
