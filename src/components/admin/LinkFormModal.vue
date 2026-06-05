@@ -1,6 +1,6 @@
 <script setup>
-import { ref, watch, computed } from 'vue'
-import { X, Hash } from '@lucide/vue'
+import { ref, watch, computed, onMounted } from 'vue'
+import { X, Hash, Loader2 } from '@lucide/vue'
 import {
   Brain, GitFork, Component, Palette, Cloud,
   Sparkles, Zap, BookOpen, MessageCircle, Package,
@@ -31,6 +31,67 @@ const isPublic = ref(false)
 const error = ref('')
 const saving = ref(false)
 const iconManuallySet = ref(false)
+
+// ── AI Autocomplete ────────────────────────────
+const aiLoading = ref(false)
+const aiAutocompleteEnabled = ref(false)
+const aiError = ref('')
+
+onMounted(async () => {
+  try {
+    const res = await fetch('/api/clicks/settings/public')
+    if (res.ok) {
+      const data = await res.json()
+      aiAutocompleteEnabled.value = data.ai_autocomplete_enabled === true
+    }
+  } catch { /* ignore - feature stays disabled */ }
+})
+
+async function aiAutocomplete() {
+  aiError.value = ''
+  aiLoading.value = true
+  try {
+    const token = localStorage.getItem('nax-session')
+    const s = token ? JSON.parse(token) : null
+    const res = await fetch('/api/ai/autocomplete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(s?.token ? { Authorization: `Bearer ${s.token}` } : {}),
+      },
+      body: JSON.stringify({
+        link_id: id.value.trim() || undefined,
+        title: title.value.trim() || undefined,
+        url: url.value.trim() || undefined,
+        categories: props.categories,
+      }),
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      aiError.value = data.error || 'AI 补全失败'
+      return
+    }
+
+    const sug = data.suggestion
+    // Fill only empty fields (or always overwrite with AI suggestions for better consistency)
+    if (sug.id && !id.value.trim()) id.value = sug.id
+    if (sug.title && !title.value.trim()) title.value = sug.title
+    if (sug.url && !url.value.trim()) url.value = sug.url
+    if (sug.description && !description.value.trim()) description.value = sug.description
+    if (sug.tags && Array.isArray(sug.tags) && sug.tags.length && !tagsInput.value.trim()) {
+      tagsInput.value = sug.tags.join(', ')
+    }
+    if (sug.category_id && !categoryId.value) {
+      // Check if the suggested category exists in the options
+      const match = props.categories.find(c => c.id === sug.category_id)
+      if (match) categoryId.value = sug.category_id
+    }
+  } catch (err) {
+    aiError.value = '网络错误，请重试'
+  } finally {
+    aiLoading.value = false
+  }
+}
 
 // Auto-fill icon from URL favicon
 watch(url, (newUrl) => {
@@ -148,9 +209,26 @@ async function handleSubmit() {
       >
         <!-- Header -->
         <div class="flex items-center justify-between px-6 pt-5 pb-1 shrink-0">
-          <h3 class="text-sm font-black uppercase tracking-wider" :style="{ color: 'var(--text-primary)' }">
-            {{ isEdit ? '编辑链接' : '新建链接' }}
-          </h3>
+          <div class="flex items-center gap-2">
+            <h3 class="text-sm font-black uppercase tracking-wider" :style="{ color: 'var(--text-primary)' }">
+              {{ isEdit ? '编辑链接' : '新建链接' }}
+            </h3>
+            <button
+              v-if="aiAutocompleteEnabled"
+              @click="aiAutocomplete"
+              :disabled="aiLoading"
+              class="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
+              :style="{
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--accent)',
+              }"
+              title="AI 自动补全链接信息"
+            >
+              <Loader2 v-if="aiLoading" :size="11" :stroke-width="2.5" class="animate-spin" />
+              <Sparkles v-else :size="11" :stroke-width="2" />
+              {{ aiLoading ? '补全中...' : 'AI 补全' }}
+            </button>
+          </div>
           <button
             @click="$emit('close')"
             class="p-1 rounded-lg cursor-pointer hover:opacity-70 transition-opacity"
@@ -160,6 +238,9 @@ async function handleSubmit() {
             <X :size="16" :stroke-width="2" />
           </button>
         </div>
+
+        <!-- AI Error -->
+        <p v-if="aiError" class="text-[11px] font-semibold px-6" style="color: #EF4444">{{ aiError }}</p>
 
         <!-- Form body -->
         <div class="space-y-3 overflow-y-auto px-6 py-4 no-scrollbar-form">

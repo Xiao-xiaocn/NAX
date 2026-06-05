@@ -32,6 +32,7 @@ import clickRoutes from './routes/clicks.js'
 import adminRoutes from './routes/admin.js'
 import navDataRoutes from './routes/nav-data.js'
 import faviconRoutes from './routes/favicon.js'
+import aiRoutes from './routes/ai.js'
 
 const app = express()
 const PORT = parseInt(process.env.API_PORT || '3001', 10)
@@ -78,6 +79,7 @@ app.use('/api/clicks', clickRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/nav', navDataRoutes)
 app.use('/api/favicon', faviconRoutes)
+app.use('/api/ai', aiRoutes)
 
 // ── Error handler ─────────────────────────────────
 

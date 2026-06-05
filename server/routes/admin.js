@@ -543,6 +543,11 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
       registration_enabled,
       user_customization_enabled,
       search_enabled,
+      ai_autocomplete_enabled,
+      ai_provider,
+      ai_api_key,
+      ai_api_base,
+      ai_model,
       favicon_priority,
       site_name, site_tagline, site_icon,
       default_theme,
@@ -568,6 +573,26 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
 
     if (search_enabled !== undefined) {
       updates.push(['search_enabled', search_enabled ? 'true' : 'false'])
+    }
+
+    if (ai_autocomplete_enabled !== undefined) {
+      updates.push(['ai_autocomplete_enabled', ai_autocomplete_enabled ? 'true' : 'false'])
+    }
+
+    if (ai_provider !== undefined) {
+      if (!['deepseek', 'openai', 'custom'].includes(ai_provider)) {
+        return res.status(400).json({ error: 'ai_provider 必须为 deepseek, openai 或 custom' })
+      }
+      updates.push(['ai_provider', ai_provider])
+    }
+    if (ai_api_key !== undefined && ai_api_key.trim() !== '') {
+      updates.push(['ai_api_key', ai_api_key.trim()])
+    }
+    if (ai_api_base !== undefined) {
+      updates.push(['ai_api_base', String(ai_api_base).slice(0, 500)])
+    }
+    if (ai_model !== undefined) {
+      updates.push(['ai_model', String(ai_model).slice(0, 200)])
     }
 
     if (favicon_priority !== undefined) {

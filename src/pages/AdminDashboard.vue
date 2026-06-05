@@ -5,12 +5,13 @@ import {
   ArrowLeft, ArrowDown, Users, MousePointerClick, Globe, TrendingUp,
   Trash2, Shield, ShieldCheck, Crown, BarChart3, Calendar,
   RefreshCw, Search, Loader2, AlertTriangle, Layout,
-  Save, EyeOff, Globe2, Lock, Settings,
+  Save, EyeOff, Globe2, Lock, Settings, Bot,
   Mail, Server, UserPlus, UserX, UserCog,
 } from '@lucide/vue'
 import NavEditorTab from '../components/admin/NavEditorTab.vue'
 import PermissionsTab from '../components/admin/PermissionsTab.vue'
 import LinkReviewTab from '../components/admin/LinkReviewTab.vue'
+import AISettingsTab from '../components/admin/AISettingsTab.vue'
 
 const router = useRouter()
 const auth = inject('auth', null)
@@ -24,6 +25,7 @@ const tabs = computed(() => {
     { id: 'users', label: '用户', icon: Users, superOnly: true },
     { id: 'permissions', label: '权限', icon: Shield },
     { id: 'clicks', label: '点击记录', icon: MousePointerClick },
+    { id: 'ai', label: 'AI 设置', icon: Bot, superOnly: true },
     { id: 'settings', label: '站点设置', icon: Settings, superOnly: true },
   ]
   return isSuperAdmin.value ? all : all.filter(t => !t.superOnly)
@@ -768,6 +770,19 @@ onMounted(fetchAll)
             暂无点击记录
           </div>
         </div>
+      </section>
+      </template>
+
+      <!-- ═══════════ AI SETTINGS TAB ═══════════ -->
+      <template v-if="activeTab === 'ai'">
+      <section>
+        <div class="flex items-center gap-2 mb-4 mt-8">
+          <Bot :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+            AI 设置
+          </h2>
+        </div>
+        <AISettingsTab />
       </section>
       </template>
 
