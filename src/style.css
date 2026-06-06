@@ -301,8 +301,12 @@ body {
    Selection
    ============================================ */
 ::selection {
-  background: var(--accent-soft);
-  color: var(--text-primary);
+  background: var(--accent);
+  color: #ffffff;
+}
+::-moz-selection {
+  background: var(--accent);
+  color: #ffffff;
 }
 
 /* ============================================

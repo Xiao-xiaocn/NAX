@@ -52,21 +52,20 @@ router.get('/data', optionalAuth, async (req, res) => {
       } catch { /* ignore — non-critical */ }
     }
 
-    // Query global customization setting + super admin ID
+    // Query global customization setting
     let customizationEnabled = true
-    let superAdminId = null
+    let hideDefaultNavEnabled = true
     try {
       const [settingRows] = await pool.query(
-        "SELECT setting_value FROM settings WHERE setting_key = 'user_customization_enabled'"
+        "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('user_customization_enabled', 'user_hide_default_nav_enabled')"
       )
-      if (settingRows.length > 0) {
-        customizationEnabled = settingRows[0].setting_value !== 'false'
+      for (const row of settingRows) {
+        if (row.setting_key === 'user_customization_enabled') {
+          customizationEnabled = row.setting_value !== 'false'
+        } else if (row.setting_key === 'user_hide_default_nav_enabled') {
+          hideDefaultNavEnabled = row.setting_value !== 'false'
+        }
       }
-
-      const [saRows] = await pool.query(
-        'SELECT id FROM users WHERE is_super_admin = 1 LIMIT 1'
-      )
-      if (saRows.length > 0) superAdminId = saRows[0].id
     } catch { /* ignore — keep defaults */ }
 
     let catWhere, linkWhere, catParams, linkParams
@@ -82,8 +81,8 @@ router.get('/data', optionalAuth, async (req, res) => {
       const canCustomize = req.user.can_customize === 1
         || (req.user.can_customize !== 0 && customizationEnabled)
 
-      // Determine if user hides default nav
-      const hideDefault = req.user.hide_default_nav && canCustomize
+      // Determine if user hides default nav (permission + global toggle, independent of can_customize)
+      const hideDefault = req.user.hide_default_nav && hideDefaultNavEnabled
 
       if (hideDefault) {
         // Only own items
@@ -92,18 +91,11 @@ router.get('/data', optionalAuth, async (req, res) => {
         catParams = [req.user.id]
         linkParams = [req.user.id]
       } else {
-        // Default items (user_id IS NULL or super admin's) + own items
-        if (superAdminId && superAdminId !== req.user.id) {
-          catWhere = '(user_id IS NULL OR user_id = ? OR user_id = ?)'
-          linkWhere = '(l.user_id IS NULL OR l.user_id = ? OR l.user_id = ?)'
-          catParams = [req.user.id, superAdminId]
-          linkParams = [req.user.id, superAdminId]
-        } else {
-          catWhere = '(user_id IS NULL OR user_id = ?)'
-          linkWhere = '(l.user_id IS NULL OR l.user_id = ?)'
-          catParams = [req.user.id]
-          linkParams = [req.user.id]
-        }
+        // System defaults (user_id IS NULL) + own items
+        catWhere = '(user_id IS NULL OR user_id = ?)'
+        linkWhere = '(l.user_id IS NULL OR l.user_id = ?)'
+        catParams = [req.user.id]
+        linkParams = [req.user.id]
       }
     } else {
       // Anonymous: only public items
@@ -113,8 +105,17 @@ router.get('/data', optionalAuth, async (req, res) => {
       linkParams = []
     }
 
+    // Sort: user's own categories first, then system defaults, then by sort_order
+    let catOrderBy
+    if (req.user && !req.user.is_admin) {
+      catOrderBy = `CASE WHEN user_id = ? THEN 0 ELSE 1 END, sort_order ASC, id ASC`
+      catParams.push(req.user.id)
+    } else {
+      catOrderBy = `sort_order ASC, id ASC`
+    }
+
     const [categories] = await pool.query(
-      `SELECT * FROM categories WHERE ${catWhere} ORDER BY sort_order ASC, id ASC`,
+      `SELECT * FROM categories WHERE ${catWhere} ORDER BY ${catOrderBy}`,
       catParams,
     )
 
@@ -286,6 +287,15 @@ router.delete('/categories/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params
 
+    // System default categories (user_id IS NULL) require super admin to delete
+    const [cat] = await pool.query('SELECT user_id FROM categories WHERE id = ?', [id])
+    if (cat.length === 0) {
+      return res.status(404).json({ error: '分类不存在' })
+    }
+    if (cat[0].user_id === null && !req.user.is_super_admin) {
+      return res.status(403).json({ error: '系统默认分类只能由超级管理员删除' })
+    }
+
     // Check for existing links
     const [links] = await pool.query(
       'SELECT COUNT(*) AS count FROM nav_links WHERE category_id = ?',
@@ -443,6 +453,15 @@ router.delete('/links/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params
 
+    // System default links (user_id IS NULL) require super admin to delete
+    const [link] = await pool.query('SELECT user_id FROM nav_links WHERE id = ?', [id])
+    if (link.length === 0) {
+      return res.status(404).json({ error: '链接不存在' })
+    }
+    if (link[0].user_id === null && !req.user.is_super_admin) {
+      return res.status(403).json({ error: '系统默认链接只能由超级管理员删除' })
+    }
+
     const [result] = await pool.query('DELETE FROM nav_links WHERE id = ?', [id])
     if (result.affectedRows === 0) {
       return res.status(404).json({ error: '链接不存在' })
@@ -469,11 +488,19 @@ router.post('/my/categories', requireAuth, checkCustomization, async (req, res) 
       return res.status(400).json({ error: 'id 只能包含小写字母、数字和连字符' })
     }
 
-    // Check user permission
-    const [user] = await pool.query('SELECT max_categories FROM users WHERE id = ?', [req.user.id])
-    const [count] = await pool.query('SELECT COUNT(*) AS cnt FROM categories WHERE user_id = ?', [req.user.id])
-    if (user[0] && count[0].cnt >= user[0].max_categories) {
-      return res.status(403).json({ error: `最多创建 ${user[0].max_categories} 个分类` })
+    // Super admin creations are system defaults (user_id = NULL), no limits
+    // Non-super-admin IDs are auto-prefixed with u{userId}_ to avoid cross-user conflicts
+    const isSuperAdmin = !!req.user.is_super_admin
+    const actualUserId = isSuperAdmin ? null : req.user.id
+    const actualId = isSuperAdmin ? id : `u${req.user.id}_${id}`
+
+    if (!isSuperAdmin) {
+      // Check user permission
+      const [user] = await pool.query('SELECT max_categories FROM users WHERE id = ?', [req.user.id])
+      const [count] = await pool.query('SELECT COUNT(*) AS cnt FROM categories WHERE user_id = ?', [req.user.id])
+      if (user[0] && count[0].cnt >= user[0].max_categories) {
+        return res.status(403).json({ error: `最多创建 ${user[0].max_categories} 个分类` })
+      }
     }
 
     const [maxRow] = await pool.query('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM categories')
@@ -481,10 +508,10 @@ router.post('/my/categories', requireAuth, checkCustomization, async (req, res) 
 
     await pool.query(
       'INSERT INTO categories (id, label, icon, sort_order, user_id, is_public) VALUES (?, ?, ?, ?, ?, ?)',
-      [id, label, icon, sortOrder, req.user.id, is_public ? 1 : 0],
+      [actualId, label, icon, sortOrder, actualUserId, is_public ? 1 : 0],
     )
 
-    const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [id])
+    const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [actualId])
     res.status(201).json({ category: rows[0] })
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -588,41 +615,63 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
       return res.status(400).json({ error: 'id 只能包含小写字母、数字和连字符' })
     }
 
-    // Check user permissions
-    const [user] = await pool.query(
-      'SELECT max_links, can_create_links FROM users WHERE id = ?',
-      [req.user.id],
-    )
-    if (user[0] && !user[0].can_create_links) {
-      return res.status(403).json({ error: '无创建链接权限' })
-    }
-    const [count] = await pool.query('SELECT COUNT(*) AS cnt FROM nav_links WHERE user_id = ?', [req.user.id])
-    if (user[0] && count[0].cnt >= user[0].max_links) {
-      return res.status(403).json({ error: `最多创建 ${user[0].max_links} 个链接` })
+    // Super admin creations are system defaults (user_id = NULL, pre-approved), no limits
+    // Private links (is_public=0) are auto-approved; only public links go to review
+    // Non-super-admin IDs are auto-prefixed with u{userId}_ to avoid cross-user conflicts
+    const isSuperAdmin = !!req.user.is_super_admin
+    const actualUserId = isSuperAdmin ? null : req.user.id
+    const isPublic = is_public ? 1 : 0
+    const reviewStatus = isSuperAdmin ? 'approved' : (isPublic ? 'pending' : 'approved')
+    const actualId = isSuperAdmin ? id : `u${req.user.id}_${id}`
+
+    if (!isSuperAdmin) {
+      // Check user max_links limit
+      const [user] = await pool.query(
+        'SELECT max_links FROM users WHERE id = ?',
+        [req.user.id],
+      )
+      const [count] = await pool.query('SELECT COUNT(*) AS cnt FROM nav_links WHERE user_id = ?', [req.user.id])
+      if (user[0] && count[0].cnt >= user[0].max_links) {
+        return res.status(403).json({ error: `最多创建 ${user[0].max_links} 个链接` })
+      }
     }
 
-    // Verify category belongs to this user (not a system/admin category)
+    // Resolve category_id — try user-prefixed version first (for user-owned categories)
+    let actualCategoryId = category_id
+    if (!isSuperAdmin) {
+      const prefixedCatId = `u${req.user.id}_${category_id}`
+      const [prefixedCat] = await pool.query(
+        'SELECT id FROM categories WHERE id = ?',
+        [prefixedCatId],
+      )
+      if (prefixedCat.length > 0) {
+        actualCategoryId = prefixedCatId
+      }
+    }
+
+    // Verify category exists and is accessible
     const [cat] = await pool.query(
       'SELECT id, user_id FROM categories WHERE id = ?',
-      [category_id],
+      [actualCategoryId],
     )
     if (cat.length === 0) {
       return res.status(400).json({ error: '所属分类不存在' })
     }
-    if (cat[0].user_id !== null && cat[0].user_id !== req.user.id) {
+    // Super admin can create in any category; regular users in own or system categories
+    if (!isSuperAdmin && cat[0].user_id !== null && cat[0].user_id !== req.user.id) {
       return res.status(403).json({ error: '不能在其他用户的分类下创建链接' })
     }
 
     const [maxRow] = await pool.query(
       'SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM nav_links WHERE category_id = ?',
-      [category_id],
+      [actualCategoryId],
     )
     const sortOrder = maxRow[0]?.next || 0
 
     await pool.query(
       `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, user_id, is_public, review_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-      [id, title, description, url, icon, JSON.stringify(tags), category_id, sortOrder, req.user.id, is_public ? 1 : 0],
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [actualId, title, description, url, icon, JSON.stringify(tags), actualCategoryId, sortOrder, actualUserId, is_public ? 1 : 0, reviewStatus],
     )
 
     const [rows] = await pool.query(
@@ -631,7 +680,7 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
        LEFT JOIN (SELECT link_id, COUNT(*) AS click_count FROM clicks GROUP BY link_id) c
        ON l.id = c.link_id
        WHERE l.id = ?`,
-      [id],
+      [actualId],
     )
     if (typeof rows[0]?.tags === 'string') {
       try { rows[0].tags = JSON.parse(rows[0].tags) } catch { rows[0].tags = [] }
@@ -691,11 +740,8 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
       return res.status(404).json({ error: '链接不存在' })
     }
     if (own[0].user_id !== req.user.id) {
-      // Also check edit permission
-      const [user] = await pool.query('SELECT can_edit_links FROM users WHERE id = ?', [req.user.id])
-      if (!user[0]?.can_edit_links) {
-        return res.status(403).json({ error: '无权编辑此链接' })
-      }
+      // Non-owners cannot edit links
+      return res.status(403).json({ error: '无权编辑此链接' })
     }
 
     const updates = []
@@ -705,12 +751,38 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
     if (url !== undefined) { updates.push('url = ?'); params.push(url) }
     if (icon !== undefined) { updates.push('icon = ?'); params.push(icon) }
     if (tags !== undefined) { updates.push('tags = ?'); params.push(JSON.stringify(tags)) }
-    if (is_public !== undefined) { updates.push('is_public = ?'); params.push(is_public ? 1 : 0) }
+    if (is_public !== undefined) {
+      updates.push('is_public = ?')
+      params.push(is_public ? 1 : 0)
+      // When user toggles visibility: public links need review, private links are auto-approved
+      if (is_public) {
+        // Changing to public → re-enter review queue, clear previous review data
+        updates.push('review_status = ?', 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
+        params.push('pending')
+      } else {
+        // Changing to private → no review needed
+        updates.push('review_status = ?')
+        params.push('approved')
+      }
+    }
     if (category_id !== undefined) {
+      // Resolve category_id — try user-prefixed version first (for user-owned categories)
+      let actualCategoryId = category_id
+      if (!req.user.is_super_admin) {
+        const prefixedCatId = `u${req.user.id}_${category_id}`
+        const [prefixedCat] = await pool.query(
+          'SELECT id FROM categories WHERE id = ?',
+          [prefixedCatId],
+        )
+        if (prefixedCat.length > 0) {
+          actualCategoryId = prefixedCatId
+        }
+      }
+
       // Verify target category belongs to user or is a system category
       const [cat] = await pool.query(
         'SELECT id, user_id FROM categories WHERE id = ?',
-        [category_id],
+        [actualCategoryId],
       )
       if (cat.length === 0) {
         return res.status(400).json({ error: '目标分类不存在' })
@@ -719,7 +791,7 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
         return res.status(403).json({ error: '不能将链接移动到其他用户的分类' })
       }
       updates.push('category_id = ?')
-      params.push(category_id)
+      params.push(actualCategoryId)
     }
 
     if (updates.length === 0) {
@@ -764,9 +836,8 @@ router.delete('/my/links/:id', requireAuth, checkCustomization, async (req, res)
       return res.status(404).json({ error: '链接不存在' })
     }
 
-    // Check delete permission
-    const [user] = await pool.query('SELECT can_delete_links FROM users WHERE id = ?', [req.user.id])
-    if (!user[0]?.can_delete_links && own[0].user_id !== req.user.id) {
+    // Non-owners cannot delete links
+    if (own[0].user_id !== req.user.id) {
       return res.status(403).json({ error: '无权删除此链接' })
     }
 

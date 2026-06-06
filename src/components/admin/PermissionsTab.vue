@@ -25,10 +25,9 @@ const toastType = ref('success')
 const perms = ref({
   max_categories: 20,
   max_links: 50,
-  can_create_links: true,
-  can_edit_links: true,
-  can_delete_links: true,
-  can_customize: null, // null = follow global, 0 = never, 1 = always
+  can_customize: true,
+  hide_default_nav: true,
+  can_use_ai: true,
 })
 
 const selectedUser = computed(() =>
@@ -64,10 +63,9 @@ watch(selectedUserId, async (id) => {
       perms.value = {
         max_categories: data.user.max_categories || 20,
         max_links: data.user.max_links || 50,
-        can_create_links: !!data.user.can_create_links,
-        can_edit_links: !!data.user.can_edit_links,
-        can_delete_links: !!data.user.can_delete_links,
-        can_customize: data.user.can_customize !== undefined ? data.user.can_customize : null,
+        can_customize: !!data.user.can_customize,
+        hide_default_nav: !!data.user.hide_default_nav,
+        can_use_ai: data.user.can_use_ai !== undefined ? !!data.user.can_use_ai : true,
       }
     }
   } catch (err) {
@@ -81,10 +79,17 @@ async function handleSave() {
   if (!selectedUserId.value) return
   saving.value = true
   try {
+    const body = {
+      max_categories: perms.value.max_categories,
+      max_links: perms.value.max_links,
+      can_customize: perms.value.can_customize ? 1 : 0,
+      hide_default_nav: perms.value.hide_default_nav ? 1 : 0,
+      can_use_ai: perms.value.can_use_ai ? 1 : 0,
+    }
     const res = await fetch(`/api/admin/users/${selectedUserId.value}/permissions`, {
       method: 'PUT',
       headers: getAuthHeaders(),
-      body: JSON.stringify(perms.value),
+      body: JSON.stringify(body),
     })
     const data = await res.json()
     if (!res.ok) throw new Error(data.error)
@@ -150,7 +155,7 @@ fetchUsers()
       >
         <option :value="null" disabled>选择用户...</option>
         <option v-for="user in users" :key="user.id" :value="user.id">
-          {{ user.username }} ({{ user.email }}) {{ user.is_admin ? '[管理员]' : '' }}
+          {{ user.username }} ({{ user.email }}) {{ user.is_super_admin ? '[超级管理员]' : user.is_admin ? '[管理员]' : '' }}
         </option>
       </select>
 
@@ -173,7 +178,8 @@ fetchUsers()
           </h3>
           <p class="text-[10px] font-semibold mt-0.5" :style="{ color: 'var(--text-muted)' }">
             {{ selectedUser.username }}
-            <span v-if="selectedUser.is_admin" class="ml-1 px-1 py-0.5 rounded text-[9px]" style="color: #F59E0B; background: rgba(245,158,11,0.1);">管理员</span>
+            <span v-if="selectedUser.is_super_admin" class="ml-1 px-1 py-0.5 rounded text-[9px]" style="color: #8B5CF6; background: rgba(139,92,246,0.1);">超级管理员</span>
+            <span v-else-if="selectedUser.is_admin" class="ml-1 px-1 py-0.5 rounded text-[9px]" style="color: #F59E0B; background: rgba(245,158,11,0.1);">管理员</span>
             <span v-else class="ml-1 px-1 py-0.5 rounded text-[9px]" :style="{ color: 'var(--text-muted)', backgroundColor: 'var(--bg-badge)' }">普通用户</span>
           </p>
         </div>
@@ -217,64 +223,49 @@ fetchUsers()
         </div>
       </div>
 
-      <!-- Boolean toggles -->
+      <!-- Customization permissions -->
       <div class="space-y-3">
         <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-          操作权限
+          自定义权限
         </label>
-        <div class="space-y-2">
-          <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
-            :style="{
-              backgroundColor: perms.can_create_links ? 'var(--accent-soft)' : 'var(--bg-input)',
-              borderColor: perms.can_create_links ? 'var(--accent)' : 'var(--border-input)',
-            }"
-          >
-            <input v-model="perms.can_create_links" type="checkbox" class="accent-current" />
-            <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许创建链接</span>
-          </label>
-
-          <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
-            :style="{
-              backgroundColor: perms.can_edit_links ? 'var(--accent-soft)' : 'var(--bg-input)',
-              borderColor: perms.can_edit_links ? 'var(--accent)' : 'var(--border-input)',
-            }"
-          >
-            <input v-model="perms.can_edit_links" type="checkbox" class="accent-current" />
-            <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许编辑链接</span>
-          </label>
-
-          <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
-            :style="{
-              backgroundColor: perms.can_delete_links ? 'var(--accent-soft)' : 'var(--bg-input)',
-              borderColor: perms.can_delete_links ? 'var(--accent)' : 'var(--border-input)',
-            }"
-          >
-            <input v-model="perms.can_delete_links" type="checkbox" class="accent-current" />
-            <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许删除链接</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- Customization override -->
-      <div class="space-y-2">
-        <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-          自定义权限例外
-        </label>
-        <select
-          v-model="perms.can_customize"
-          class="w-full px-3 py-2.5 rounded-lg border text-xs font-semibold outline-none cursor-pointer transition-all duration-200"
+        <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
           :style="{
-            backgroundColor: 'var(--bg-input)',
-            borderColor: 'var(--border-input)',
-            color: 'var(--text-primary)',
+            backgroundColor: perms.can_customize ? 'var(--accent-soft)' : 'var(--bg-input)',
+            borderColor: perms.can_customize ? 'var(--accent)' : 'var(--border-input)',
           }"
         >
-          <option :value="null">跟随全局设置</option>
-          <option :value="1">始终允许自定义</option>
-          <option :value="0">始终禁止自定义</option>
-        </select>
+          <input v-model="perms.can_customize" type="checkbox" class="accent-current" />
+          <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许用户自定义分类与链接</span>
+        </label>
+        <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">允许该用户添加、编辑、删除自己的导航分类和链接</p>
+        <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
+          :style="{
+            backgroundColor: perms.hide_default_nav ? 'var(--accent-soft)' : 'var(--bg-input)',
+            borderColor: perms.hide_default_nav ? 'var(--accent)' : 'var(--border-input)',
+          }"
+        >
+          <input v-model="perms.hide_default_nav" type="checkbox" class="accent-current" />
+          <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许隐藏默认导航</span>
+        </label>
+        <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">允许该用户在偏好设置中隐藏系统默认导航链接</p>
+      </div>
+
+      <!-- AI usage permission -->
+      <div class="space-y-2">
+        <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+          AI 功能
+        </label>
+        <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
+          :style="{
+            backgroundColor: perms.can_use_ai ? 'var(--accent-soft)' : 'var(--bg-input)',
+            borderColor: perms.can_use_ai ? 'var(--accent)' : 'var(--border-input)',
+          }"
+        >
+          <input v-model="perms.can_use_ai" type="checkbox" class="accent-current" />
+          <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许使用 AI 补全功能</span>
+        </label>
         <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
-          设置例外后，该用户不受全局「用户自定义」开关控制
+          关闭后该用户无法在创建链接时使用 AI 自动补全
         </p>
       </div>
 

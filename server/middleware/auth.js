@@ -25,6 +25,7 @@ export function signToken(user) {
     can_customize: user.can_customize ?? null,
     hover_enabled: user.hover_enabled ?? true,
     hover_delay: user.hover_delay ?? 500,
+    can_use_ai: user.can_use_ai ?? true,
     iat: Date.now(),
     exp: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
   }
@@ -163,6 +164,7 @@ export async function requireAdmin(req, res, next) {
     }
     req.user = user
     req.user.is_admin = !!(rows[0].is_admin || rows[0].is_super_admin)
+    req.user.is_super_admin = !!rows[0].is_super_admin
     next()
   } catch (err) {
     console.error('[auth/requireAdmin]', err)

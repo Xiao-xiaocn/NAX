@@ -45,6 +45,11 @@ function normalizeBaseURL(base) {
  */
 router.post('/autocomplete', requireAuth, async (req, res) => {
   try {
+    // 0. Check user AI permission
+    if (!req.user.can_use_ai) {
+      return res.status(403).json({ error: '您的 AI 使用权限已被管理员关闭' })
+    }
+
     // 1. Load config from DB
     const config = await loadAIConfig()
     if (!config.enabled) {

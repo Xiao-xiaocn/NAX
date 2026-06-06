@@ -349,7 +349,7 @@ router.get('/me', async (req, res) => {
     // Check is_admin, is_super_admin, hide_default_nav, can_customize, hover fields from DB
     try {
       const [rows] = await pool.query(
-        'SELECT is_admin, is_super_admin, hide_default_nav, can_customize, hover_enabled, hover_delay FROM users WHERE id = ?',
+        'SELECT is_admin, is_super_admin, hide_default_nav, can_customize, hover_enabled, hover_delay, can_use_ai FROM users WHERE id = ?',
         [user.id],
       )
       if (rows.length > 0) {
@@ -359,6 +359,7 @@ router.get('/me', async (req, res) => {
         user.can_customize = rows[0].can_customize
         user.hover_enabled = rows[0].hover_enabled ?? true
         user.hover_delay = rows[0].hover_delay ?? 500
+        user.can_use_ai = rows[0].can_use_ai ?? true
       }
     } catch { /* ignore — non-critical */ }
 
@@ -374,6 +375,27 @@ router.get('/me', async (req, res) => {
 router.put('/me/preferences', requireAuth, async (req, res) => {
   try {
     const { hide_default_nav, hover_enabled, hover_delay } = req.body
+
+    // Check global toggle for hide_default_nav
+    if (hide_default_nav !== undefined && hide_default_nav) {
+      const [settingRows] = await pool.query(
+        "SELECT setting_value FROM settings WHERE setting_key = 'user_hide_default_nav_enabled'"
+      )
+      if (settingRows.length > 0 && settingRows[0].setting_value === 'false') {
+        return res.status(403).json({ error: '管理员已关闭隐藏默认导航功能' })
+      }
+      // Check per-user permission (admin-granted via permissions modal)
+      const [userRows] = await pool.query(
+        'SELECT can_customize, hide_default_nav FROM users WHERE id = ?', [req.user.id]
+      )
+      if (userRows.length > 0) {
+        // User needs can_customize=1 OR hide_default_nav=1 to be allowed
+        const allowed = userRows[0].can_customize === 1 || userRows[0].hide_default_nav === 1
+        if (!allowed) {
+          return res.status(403).json({ error: '你暂无权限隐藏默认导航' })
+        }
+      }
+    }
 
     const updates = []
     const params = []

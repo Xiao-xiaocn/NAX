@@ -22,7 +22,7 @@ router.use(requireAdmin)
 router.get('/users', async (req, res) => {
   try {
     const [users] = await pool.query(
-      'SELECT id, username, email, is_admin, is_super_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links, hide_default_nav, can_customize, created_at, updated_at FROM users ORDER BY created_at DESC',
+      'SELECT id, username, email, is_admin, is_super_admin, max_categories, max_links, hide_default_nav, can_customize, created_at, updated_at FROM users ORDER BY created_at DESC',
     )
     res.json({ users })
   } catch (err) {
@@ -368,7 +368,7 @@ router.get('/users/:id/permissions', async (req, res) => {
   try {
     const { id } = req.params
     const [rows] = await pool.query(
-      'SELECT id, username, email, is_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links, can_customize FROM users WHERE id = ?',
+      'SELECT id, username, email, is_admin, is_super_admin, max_categories, max_links, hide_default_nav, can_customize, can_use_ai FROM users WHERE id = ?',
       [id],
     )
     if (rows.length === 0) {
@@ -385,24 +385,38 @@ router.get('/users/:id/permissions', async (req, res) => {
 router.put('/users/:id/permissions', async (req, res) => {
   try {
     const { id } = req.params
-    const { max_categories, max_links, can_create_links, can_edit_links, can_delete_links, can_customize } = req.body
+    const { max_categories, max_links, hide_default_nav, can_customize, can_use_ai } = req.body
 
-    const [exists] = await pool.query('SELECT id FROM users WHERE id = ?', [id])
-    if (exists.length === 0) {
+    // Prevent privilege escalation: only super admin can modify admins/super admins
+    const [target] = await pool.query(
+      'SELECT id, username, is_admin, is_super_admin FROM users WHERE id = ?',
+      [id],
+    )
+    if (target.length === 0) {
       return res.status(404).json({ error: '用户不存在' })
+    }
+    if (!req.user.is_super_admin) {
+      if (target[0].is_super_admin) {
+        return res.status(403).json({ error: '无权修改超级管理员的权限' })
+      }
+      if (target[0].is_admin) {
+        return res.status(403).json({ error: '无权修改管理员的权限，仅超级管理员可操作' })
+      }
     }
 
     const updates = []
     const params = []
     if (max_categories !== undefined) { updates.push('max_categories = ?'); params.push(Number(max_categories)) }
     if (max_links !== undefined) { updates.push('max_links = ?'); params.push(Number(max_links)) }
-    if (can_create_links !== undefined) { updates.push('can_create_links = ?'); params.push(can_create_links ? 1 : 0) }
-    if (can_edit_links !== undefined) { updates.push('can_edit_links = ?'); params.push(can_edit_links ? 1 : 0) }
-    if (can_delete_links !== undefined) { updates.push('can_delete_links = ?'); params.push(can_delete_links ? 1 : 0) }
+    if (hide_default_nav !== undefined) { updates.push('hide_default_nav = ?'); params.push(hide_default_nav ? 1 : 0) }
     if (can_customize !== undefined) {
       // Accept null, 0, or 1 — null means "follow global"
       updates.push('can_customize = ?')
       params.push(can_customize === null || can_customize === undefined ? null : (can_customize ? 1 : 0))
+    }
+    if (can_use_ai !== undefined) {
+      updates.push('can_use_ai = ?')
+      params.push(can_use_ai ? 1 : 0)
     }
 
     if (updates.length === 0) {
@@ -413,7 +427,7 @@ router.put('/users/:id/permissions', async (req, res) => {
     await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params)
 
     const [rows] = await pool.query(
-      'SELECT id, username, email, is_admin, max_categories, max_links, can_create_links, can_edit_links, can_delete_links, can_customize FROM users WHERE id = ?',
+      'SELECT id, username, email, is_admin, is_super_admin, max_categories, max_links, hide_default_nav, can_customize, can_use_ai FROM users WHERE id = ?',
       [id],
     )
     res.json({ user: rows[0], message: '权限已更新' })

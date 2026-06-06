@@ -25,7 +25,7 @@ const searchEngine = ref(loadSearchEngine())
 const query = ref('')
 const isFocused = ref(false)
 
-export function useSearch(navLinks, categories) {
+export function useSearch(navLinks, categories, currentUserIdRef) {
   // Debounced search filter
   const filteredLinks = computed(() => {
     const q = query.value.trim().toLowerCase()
@@ -48,13 +48,33 @@ export function useSearch(navLinks, categories) {
   const groupedFilteredLinks = computed(() => {
     const cats = categories?.value || categories || []
     const filtered = filteredLinks.value
+    const uid = currentUserIdRef?.value || null
 
-    return cats
+    // Sort: user-owned categories first, then system/default categories
+    const sorted = [...cats].sort((a, b) => {
+      // User-owned categories come first
+      const aMine = uid && a.user_id == uid ? 0 : 1
+      const bMine = uid && b.user_id == uid ? 0 : 1
+      if (aMine !== bMine) return aMine - bMine
+      // System defaults (user_id IS NULL) come next
+      const aSys = a.user_id === null ? 0 : 1
+      const bSys = b.user_id === null ? 0 : 1
+      if (aSys !== bSys) return aSys - bSys
+      // Maintain original sort_order within each group
+      return (a.sort_order ?? 0) - (b.sort_order ?? 0)
+    })
+
+    const groups = sorted
       .map((cat) => ({
         ...cat,
         links: filtered.filter((l) => l.category === cat.id),
       }))
-      .filter((g) => g.links.length > 0)
+
+    // When searching: hide empty categories. When browsing: show all (including empty).
+    if (query.value.trim()) {
+      return groups.filter((g) => g.links.length > 0)
+    }
+    return groups
   })
 
   const hasResults = computed(() => filteredLinks.value.length > 0)

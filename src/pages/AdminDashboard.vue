@@ -2,14 +2,13 @@
 import { ref, reactive, onMounted, computed, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  ArrowLeft, ArrowDown, Users, MousePointerClick, Globe, TrendingUp,
+  ArrowLeft, Users, MousePointerClick, Globe, TrendingUp,
   Trash2, Shield, ShieldCheck, Crown, BarChart3, Calendar,
   RefreshCw, Search, Loader2, AlertTriangle, Layout,
-  Save, EyeOff, Globe2, Lock, Settings, Bot,
+  Save, EyeOff, Globe2, Lock, Settings, Bot, Check,
   Mail, Server, UserPlus, UserX, UserCog,
 } from '@lucide/vue'
 import NavEditorTab from '../components/admin/NavEditorTab.vue'
-import PermissionsTab from '../components/admin/PermissionsTab.vue'
 import LinkReviewTab from '../components/admin/LinkReviewTab.vue'
 import AISettingsTab from '../components/admin/AISettingsTab.vue'
 
@@ -23,7 +22,6 @@ const tabs = computed(() => {
     { id: 'nav', label: '导航编辑', icon: Layout },
     { id: 'review', label: '链接审核', icon: ShieldCheck },
     { id: 'users', label: '用户', icon: Users, superOnly: true },
-    { id: 'permissions', label: '权限', icon: Shield },
     { id: 'clicks', label: '点击记录', icon: MousePointerClick },
     { id: 'ai', label: 'AI 设置', icon: Bot, superOnly: true },
     { id: 'settings', label: '站点设置', icon: Settings, superOnly: true },
@@ -42,6 +40,24 @@ const enrichLoading = ref(false)
 const enrichMessage = ref('')
 const userSearch = ref('')
 const clickLinkFilter = ref('')
+// ── Permission editing modal ──
+const showPermsModal = ref(false)
+const selectedPermUser = ref(null)
+const originalIsAdmin = ref(false)
+const perms = ref({
+  max_categories: 20,
+  max_links: 50,
+  is_admin: false,
+  can_customize: true,
+  hide_default_nav: true,
+  can_use_ai: true,
+})
+const permsSaving = ref(false)
+const permsToast = ref('')
+const permsToastType = ref('success')
+const selectedPermUserObj = computed(() =>
+  users.value.find(u => u.id === selectedPermUser.value)
+)
 const showCreateUser = ref(false)
 const newUser = reactive({ username: '', email: '', password: '', is_admin: false })
 const creatingUser = ref(false)
@@ -49,6 +65,7 @@ const createUserToast = ref('')
 const leaderboardVisibility = ref('public')
 const registrationEnabled = ref(true)
 const userCustomizationEnabled = ref(true)
+const userHideDefaultNavEnabled = ref(true)
 const searchEnabled = ref(true)
 const siteName = ref('')
 const siteTagline = ref('')
@@ -144,6 +161,7 @@ async function fetchAll() {
       leaderboardVisibility.value = s.leaderboard_visibility || 'public'
       registrationEnabled.value = s.registration_enabled !== 'false'
       userCustomizationEnabled.value = s.user_customization_enabled !== 'false'
+      userHideDefaultNavEnabled.value = s.user_hide_default_nav_enabled !== 'false'
       searchEnabled.value = s.search_enabled !== 'false'
       siteName.value = s.site_name || ''
       siteTagline.value = s.site_tagline || ''
@@ -202,6 +220,7 @@ async function saveAllSettings() {
         leaderboard_visibility: leaderboardVisibility.value,
         registration_enabled: registrationEnabled.value,
         user_customization_enabled: userCustomizationEnabled.value,
+        user_hide_default_nav_enabled: userHideDefaultNavEnabled.value,
         search_enabled: searchEnabled.value,
         site_name: siteName.value,
         site_tagline: siteTagline.value,
@@ -246,47 +265,6 @@ async function deleteUser(id, username) {
   }
 }
 
-async function promoteUser(id) {
-  try {
-    const token = localStorage.getItem('nax-session')
-    const s = token ? JSON.parse(token) : null
-    const res = await fetch(`/api/admin/users/${id}/promote`, {
-      method: 'POST',
-      headers: s?.token ? { Authorization: `Bearer ${s.token}` } : {},
-    })
-    if (!res.ok) {
-      const data = await res.json()
-      alert(data.error || '操作失败')
-      return
-    }
-    const user = users.value.find((u) => u.id === id)
-    if (user) user.is_admin = 1
-  } catch (err) {
-    alert('操作失败: ' + err.message)
-  }
-}
-
-async function demoteUser(id, username) {
-  if (!confirm(`确认将 "${username}" 降级为普通用户？`)) return
-  try {
-    const token = localStorage.getItem('nax-session')
-    const s = token ? JSON.parse(token) : null
-    const res = await fetch(`/api/admin/users/${id}/demote`, {
-      method: 'POST',
-      headers: s?.token ? { Authorization: `Bearer ${s.token}` } : {},
-    })
-    if (!res.ok) {
-      const data = await res.json()
-      alert(data.error || '降级失败')
-      return
-    }
-    const user = users.value.find((u) => u.id === id)
-    if (user) user.is_admin = 0
-  } catch (err) {
-    alert('降级失败: ' + err.message)
-  }
-}
-
 function resetNewUser() {
   newUser.username = ''
   newUser.email = ''
@@ -326,6 +304,92 @@ async function createUser() {
     createUserToast.value = '创建失败: ' + err.message
   } finally {
     creatingUser.value = false
+  }
+}
+
+async function openPermsModal(userId, event) {
+  if (event) event.stopPropagation()
+  selectedPermUser.value = userId
+  const user = users.value.find(u => u.id === userId)
+  originalIsAdmin.value = !!user?.is_admin
+  try {
+    const token = localStorage.getItem('nax-session')
+    const s = token ? JSON.parse(token) : null
+    const res = await fetch(`/api/admin/users/${userId}/permissions`, {
+      headers: s?.token ? { Authorization: `Bearer ${s.token}` } : {},
+    })
+    const data = await res.json()
+    if (res.ok && data.user) {
+      perms.value = {
+        max_categories: data.user.max_categories || 20,
+        max_links: data.user.max_links || 50,
+        is_admin: !!data.user.is_admin,
+        can_customize: !!data.user.can_customize,
+        hide_default_nav: !!data.user.hide_default_nav,
+        can_use_ai: data.user.can_use_ai !== undefined ? !!data.user.can_use_ai : true,
+      }
+    }
+    showPermsModal.value = true
+  } catch (err) {
+    console.error('[AdminDashboard] fetch perms', err)
+  }
+}
+
+function closePermsModal() {
+  showPermsModal.value = false
+  selectedPermUser.value = null
+}
+
+async function savePerms() {
+  if (!selectedPermUser.value) return
+  permsSaving.value = true
+  try {
+    const token = localStorage.getItem('nax-session')
+    const s = token ? JSON.parse(token) : null
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(s?.token ? { Authorization: `Bearer ${s.token}` } : {}),
+    }
+    const userId = selectedPermUser.value
+
+    // Handle admin promotion/demotion if changed
+    if (perms.value.is_admin !== originalIsAdmin.value && !selectedPermUserObj.value?.is_super_admin) {
+      const url = perms.value.is_admin
+        ? `/api/admin/users/${userId}/promote`
+        : `/api/admin/users/${userId}/demote`
+      const promoRes = await fetch(url, { method: 'POST', headers })
+      if (!promoRes.ok) {
+        const d = await promoRes.json()
+        throw new Error(d.error || '管理员操作失败')
+      }
+    }
+
+    // Save permissions
+    const body = {
+      max_categories: perms.value.max_categories,
+      max_links: perms.value.max_links,
+      can_customize: perms.value.can_customize ? 1 : 0,
+      hide_default_nav: perms.value.hide_default_nav ? 1 : 0,
+      can_use_ai: perms.value.can_use_ai ? 1 : 0,
+    }
+    const res = await fetch(`/api/admin/users/${userId}/permissions`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(body),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error)
+    permsToast.value = '权限已保存'
+    permsToastType.value = 'success'
+    setTimeout(() => { permsToast.value = '' }, 3000)
+    closePermsModal()
+    await fetchAll()
+  } catch (err) {
+    permsToast.value = err.message
+    permsToastType.value = 'error'
+    setTimeout(() => { permsToast.value = '' }, 3000)
+  } finally {
+    permsSaving.value = false
   }
 }
 
@@ -665,15 +729,10 @@ onMounted(fetchAll)
                 <td class="px-4 py-3 text-right">
                   <div class="flex items-center justify-end gap-1">
                     <template v-if="isSuperAdmin">
-                      <button v-if="!user.is_admin" @click="promoteUser(user.id)"
+                      <button @click="openPermsModal(user.id, $event)"
                         class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
-                        :style="{ color: 'var(--accent)' }" :title="`提升 ${user.username} 为管理员`">
-                        <Shield :size="14" :stroke-width="1.5" />
-                      </button>
-                      <button v-if="user.is_admin && !user.is_super_admin" @click="demoteUser(user.id, user.username)"
-                        class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
-                        :style="{ color: '#F59E0B' }" :title="`降级 ${user.username} 为普通用户`">
-                        <ArrowDown :size="14" :stroke-width="1.5" />
+                        :style="{ color: 'var(--accent)' }" :title="`编辑 ${user.username} 的权限`">
+                        <UserCog :size="14" :stroke-width="1.5" />
                       </button>
                       <button @click="deleteUser(user.id, user.username)"
                         class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
@@ -690,6 +749,7 @@ onMounted(fetchAll)
             {{ userSearch ? '无匹配用户' : '暂无用户' }}
           </div>
         </div>
+
       </section>
       </template>
 
@@ -703,19 +763,6 @@ onMounted(fetchAll)
           </h2>
         </div>
         <LinkReviewTab />
-      </section>
-      </template>
-
-      <!-- ═══════════ PERMISSIONS TAB ═══════════ -->
-      <template v-if="activeTab === 'permissions'">
-      <section class="mt-8">
-        <div class="flex items-center gap-2 mb-4">
-          <Shield :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-            用户权限
-          </h2>
-        </div>
-        <PermissionsTab />
       </section>
       </template>
 
@@ -834,19 +881,36 @@ onMounted(fetchAll)
           </div>
         </div>
 
-        <!-- User Customization Toggle -->
+        <!-- User Customization: CRUD -->
         <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🎨 用户自定义</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制普通用户是否可以在主页创建、编辑、删除自己的导航分类和链接。关闭后所有用户只能看到默认导航。可在「权限」中为特定用户开启例外。</p>
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">✏️ 允许用户自定义分类与链接</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制普通用户是否可以在主页添加、编辑、删除自己的导航分类和链接。可在用户管理中为特定用户单独覆盖。</p>
           <div class="flex items-center gap-3 flex-wrap">
             <label class="flex items-center gap-2 cursor-pointer">
               <input v-model="userCustomizationEnabled" :value="true" type="radio" class="accent-current" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserCog :size="13" :stroke-width="1.5" /> 允许自定义</span>
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserCog :size="13" :stroke-width="1.5" /> 允许</span>
             </label>
             <label class="flex items-center gap-2 cursor-pointer">
               <input v-model="userCustomizationEnabled" :value="false" type="radio" class="accent-current" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 关闭自定义</span>
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 禁止</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- User Customization: Hide Default Nav -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🙈 允许隐藏默认导航</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制普通用户是否可以在偏好设置中隐藏系统默认导航链接。可在用户管理中为特定用户单独覆盖。</p>
+          <div class="flex items-center gap-3 flex-wrap">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="userHideDefaultNavEnabled" :value="true" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Globe2 :size="13" :stroke-width="1.5" /> 允许</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="userHideDefaultNavEnabled" :value="false" type="radio" class="accent-current" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 禁止</span>
             </label>
           </div>
         </div>
@@ -1013,6 +1077,176 @@ onMounted(fetchAll)
         </div>
       </section>
       </template>
+
+      <!-- ═══════════ PERMISSIONS MODAL ═══════════ -->
+      <Teleport to="body">
+        <div
+          v-if="showPermsModal"
+          class="fixed inset-0 z-50 flex items-center justify-center p-4"
+          @click.self="closePermsModal"
+        >
+          <!-- Backdrop -->
+          <div class="absolute inset-0 bg-black/40 backdrop-blur-sm"></div>
+
+          <!-- Modal -->
+          <div
+            class="relative w-full max-w-md rounded-2xl border shadow-2xl overflow-hidden"
+            :style="{
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-card)',
+            }"
+          >
+            <!-- Header -->
+            <div class="flex items-center justify-between px-5 py-4 border-b" :style="{ borderColor: 'var(--border-card)' }">
+              <div class="flex items-center gap-2">
+                <UserCog :size="16" :stroke-width="1.5" :color="'var(--accent)'" />
+                <h3 class="text-sm font-black tracking-tight" :style="{ color: 'var(--text-primary)' }">
+                  权限设置
+                </h3>
+              </div>
+              <button
+                @click="closePermsModal"
+                class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
+                :style="{ color: 'var(--text-muted)' }"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+
+            <!-- Body -->
+            <div v-if="selectedPermUserObj" class="px-5 py-4 space-y-5 max-h-[70vh] overflow-y-auto">
+              <!-- Toast -->
+              <div
+                v-if="permsToast"
+                class="flex items-center gap-2 text-xs px-3 py-2.5 rounded-lg font-semibold"
+                :style="{
+                  backgroundColor: permsToastType === 'error' ? 'rgba(239,68,68,0.12)' : 'rgba(34,197,94,0.12)',
+                  color: permsToastType === 'error' ? '#EF4444' : '#22C55E',
+                }"
+              >
+                <AlertTriangle v-if="permsToastType === 'error'" :size="13" />
+                <Check v-else :size="13" />
+                {{ permsToast }}
+              </div>
+
+              <!-- User identity -->
+              <div class="flex items-center gap-3 p-3 rounded-xl" :style="{ backgroundColor: 'var(--bg-badge)' }">
+                <div class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-black" :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }">
+                  {{ selectedPermUserObj.username.charAt(0).toUpperCase() }}
+                </div>
+                <div>
+                  <p class="text-sm font-bold" :style="{ color: 'var(--text-primary)' }">{{ selectedPermUserObj.username }}</p>
+                  <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">{{ selectedPermUserObj.email }}</p>
+                </div>
+                <span class="ml-auto px-2 py-0.5 rounded-md text-[10px] font-bold"
+                  :style="{
+                    backgroundColor: selectedPermUserObj.is_super_admin ? 'rgba(234,179,8,0.12)' : selectedPermUserObj.is_admin ? 'var(--accent-soft)' : 'var(--bg-badge)',
+                    color: selectedPermUserObj.is_super_admin ? '#EAB308' : selectedPermUserObj.is_admin ? 'var(--accent)' : 'var(--text-muted)',
+                  }">
+                  {{ selectedPermUserObj.is_super_admin ? '超级管理员' : selectedPermUserObj.is_admin ? '管理员' : '用户' }}
+                </span>
+              </div>
+
+              <!-- Admin toggle (hidden for super admin) -->
+              <div v-if="!selectedPermUserObj.is_super_admin" class="space-y-2">
+                <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+                  管理员权限
+                </label>
+                <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
+                  :style="{
+                    backgroundColor: perms.is_admin ? 'var(--accent-soft)' : 'var(--bg-input)',
+                    borderColor: perms.is_admin ? 'var(--accent)' : 'var(--border-input)',
+                  }"
+                >
+                  <input v-model="perms.is_admin" type="checkbox" class="accent-current" />
+                  <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">设为管理员</span>
+                </label>
+              </div>
+
+              <!-- Numeric limits -->
+              <div class="grid grid-cols-2 gap-3">
+                <div class="space-y-1.5">
+                  <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">最大分类数</label>
+                  <input
+                    v-model.number="perms.max_categories"
+                    type="number" min="0" max="200"
+                    class="w-full px-3 py-2 rounded-lg border text-xs font-bold outline-none transition-all duration-200"
+                    :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }"
+                  />
+                </div>
+                <div class="space-y-1.5">
+                  <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">最大链接数</label>
+                  <input
+                    v-model.number="perms.max_links"
+                    type="number" min="0" max="1000"
+                    class="w-full px-3 py-2 rounded-lg border text-xs font-bold outline-none transition-all duration-200"
+                    :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }"
+                  />
+                </div>
+              </div>
+
+              <!-- Customization permissions -->
+              <div class="space-y-3">
+                <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">自定义权限</label>
+                <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
+                  :style="{
+                    backgroundColor: perms.can_customize ? 'var(--accent-soft)' : 'var(--bg-input)',
+                    borderColor: perms.can_customize ? 'var(--accent)' : 'var(--border-input)',
+                  }"
+                >
+                  <input v-model="perms.can_customize" type="checkbox" class="accent-current" />
+                  <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许用户自定义分类与链接</span>
+                </label>
+                <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">允许该用户添加、编辑、删除自己的导航分类和链接</p>
+                <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
+                  :style="{
+                    backgroundColor: perms.hide_default_nav ? 'var(--accent-soft)' : 'var(--bg-input)',
+                    borderColor: perms.hide_default_nav ? 'var(--accent)' : 'var(--border-input)',
+                  }"
+                >
+                  <input v-model="perms.hide_default_nav" type="checkbox" class="accent-current" />
+                  <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许隐藏默认导航</span>
+                </label>
+                <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">允许该用户在偏好设置中隐藏系统默认导航链接</p>
+              </div>
+
+              <!-- AI permission -->
+              <div class="space-y-2">
+                <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">AI 功能</label>
+                <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
+                  :style="{
+                    backgroundColor: perms.can_use_ai ? 'var(--accent-soft)' : 'var(--bg-input)',
+                    borderColor: perms.can_use_ai ? 'var(--accent)' : 'var(--border-input)',
+                  }"
+                >
+                  <input v-model="perms.can_use_ai" type="checkbox" class="accent-current" />
+                  <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许使用 AI 补全功能</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="flex items-center justify-end gap-2 px-5 py-4 border-t" :style="{ borderColor: 'var(--border-card)' }">
+              <button
+                @click="closePermsModal"
+                class="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200"
+                :style="{ backgroundColor: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-text)' }"
+              >
+                取消
+              </button>
+              <button
+                @click="savePerms"
+                :disabled="permsSaving"
+                class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
+                :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+              >
+                <Save :size="12" :stroke-width="2" />
+                {{ permsSaving ? '保存中...' : '保存' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
     </template>
   </div>
 </template>

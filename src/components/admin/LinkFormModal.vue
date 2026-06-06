@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, computed, onMounted } from 'vue'
+import { ref, watch, computed, onMounted, inject } from 'vue'
 import { X, Hash, Loader2 } from '@lucide/vue'
 import {
   Brain, GitFork, Component, Palette, Cloud,
@@ -31,6 +31,10 @@ const isPublic = ref(false)
 const error = ref('')
 const saving = ref(false)
 const iconManuallySet = ref(false)
+
+// ── Auth (for AI permission check) ─────────────
+const auth = inject('auth', null)
+const canUseAI = computed(() => auth?.canUseAI?.value ?? true)
 
 // ── AI Autocomplete ────────────────────────────
 const aiLoading = ref(false)
@@ -214,7 +218,7 @@ async function handleSubmit() {
               {{ isEdit ? '编辑链接' : '新建链接' }}
             </h3>
             <button
-              v-if="aiAutocompleteEnabled"
+              v-if="aiAutocompleteEnabled && canUseAI"
               @click="aiAutocomplete"
               :disabled="aiLoading"
               class="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"

@@ -18,6 +18,18 @@ const emit = defineEmits(['edit', 'delete'])
 const clicks = inject('clicks', null)
 const auth = inject('auth', null)
 
+// Reactive ownership check — computed directly from injected auth
+// Handles both user-owned links (user_id matches) and system defaults (super admin)
+const isOwnerReactive = computed(() => {
+  const uid = auth?.currentUserId?.value
+  if (!uid) return false
+  // User's own link
+  if (props.link.user_id == uid) return true
+  // Super admin can edit system default links
+  if (props.link.user_id === null && auth?.isSuperAdmin?.value) return true
+  return false
+})
+
 const clickCount = computed(() => {
   if (!clicks) return props.link.clicks || ''
   return clicks.getFormattedClicks(props.link.id)
@@ -54,10 +66,20 @@ function handleContextMenu(e) {
   const vw = window.innerWidth
   const vh = window.innerHeight
   const menuW = 200
-  const menuH = auth?.isAdmin?.value ? 220 : 120
+  let menuH = 80  // base: 查看详情 + 复制链接
+  if (auth?.isLoggedIn?.value && (props.isOwner || isOwnerReactive.value)) menuH += 72  // separator + 编辑 + 删除
+  if (auth?.isLoggedIn?.value) menuH += 36  // 举报链接
+  if (auth?.isAdmin?.value) menuH += 108  // separator + 管理员工具
 
-  let x = e.clientX
-  let y = e.clientY
+  // Offset so cursor lands on first menu item (查看详情), not top-left corner
+  const MENU_PADDING = 6   // p-1.5
+  const ITEM_PADDING_Y = 8 // py-2
+  const ITEM_HEIGHT = 32   // ~16px text + 2*8px padding
+  const offsetX = MENU_PADDING + 8
+  const offsetY = MENU_PADDING + ITEM_PADDING_Y + ITEM_HEIGHT / 2
+
+  let x = e.clientX - offsetX
+  let y = e.clientY - offsetY
 
   // Keep menu inside viewport
   if (x + menuW > vw - 8) x = vw - menuW - 8
@@ -126,6 +148,16 @@ async function copyLinkUrl() {
     showToast('链接已复制')
   }
   closeContextMenu()
+}
+
+function editLink() {
+  closeContextMenu()
+  emit('edit', props.link)
+}
+
+function deleteLink() {
+  closeContextMenu()
+  emit('delete', props.link)
 }
 
 async function reportLink() {
@@ -503,6 +535,31 @@ onUnmounted(() => {
           复制链接
         </button>
 
+        <!-- Edit / Delete (link owner only) -->
+        <template v-if="auth?.isLoggedIn?.value && (isOwner || isOwnerReactive)">
+          <div class="my-1 border-t" :style="{ borderColor: 'var(--border-card)' }"></div>
+          <button
+            @click="editLink"
+            class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-all duration-150 cursor-pointer text-left"
+            :style="{ color: 'var(--text-primary)' }"
+            @mouseenter="(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-badge)'; }"
+            @mouseleave="(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }"
+          >
+            <Pencil :size="12" :stroke-width="1.5" />
+            编辑链接
+          </button>
+          <button
+            @click="deleteLink"
+            class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-all duration-150 cursor-pointer text-left"
+            style="color: #EF4444"
+            @mouseenter="(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-badge)'; }"
+            @mouseleave="(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }"
+          >
+            <Trash2 :size="12" :stroke-width="1.5" />
+            删除链接
+          </button>
+        </template>
+
         <!-- Report link (logged-in users) -->
         <button
           v-if="auth?.isLoggedIn?.value"
@@ -741,4 +798,5 @@ onUnmounted(() => {
 .ctx-menu-leave-to {
   opacity: 0;
 }
+
 </style>

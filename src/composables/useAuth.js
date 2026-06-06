@@ -31,6 +31,7 @@ function saveSession(user, token) {
       can_customize: user.can_customize ?? null,
       hover_enabled: user.hover_enabled ?? true,
       hover_delay: user.hover_delay ?? 500,
+      can_use_ai: user.can_use_ai ?? true,
       expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
     }),
   )
@@ -80,6 +81,7 @@ const hideDefaultNav = ref(hasSession ? stored.hide_default_nav : false)
 const canCustomize = ref(hasSession ? stored.can_customize ?? null : null)
 const hoverEnabled = ref(hasSession ? stored.hover_enabled ?? true : true)
 const hoverDelay = ref(hasSession ? stored.hover_delay ?? 500 : 500)
+const canUseAI = ref(hasSession ? stored.can_use_ai ?? true : true)
 const isLoggedIn = ref(hasSession)
 const needsSetup = ref(false)   // true when no users exist (initial setup mode)
 const showModal = ref(false)
@@ -136,6 +138,7 @@ export function useAuth() {
     canCustomize.value = data.user.can_customize ?? null
     hoverEnabled.value = data.user.hover_enabled ?? true
     hoverDelay.value = data.user.hover_delay ?? 500
+    canUseAI.value = data.user.can_use_ai ?? true
     isLoggedIn.value = true
     saveSession(data.user, data.token)
     return data.user
@@ -157,6 +160,7 @@ export function useAuth() {
     canCustomize.value = data.user.can_customize ?? null
     hoverEnabled.value = data.user.hover_enabled ?? true
     hoverDelay.value = data.user.hover_delay ?? 500
+    canUseAI.value = data.user.can_use_ai ?? true
     isLoggedIn.value = true
     needsSetup.value = false  // Setup complete
     saveSession(data.user, data.token)
@@ -227,6 +231,7 @@ export function useAuth() {
           canCustomize.value = null
           hoverEnabled.value = true
           hoverDelay.value = 500
+          canUseAI.value = true
           isLoggedIn.value = false
           return null
         }
@@ -241,6 +246,7 @@ export function useAuth() {
       canCustomize.value = data.user.can_customize ?? null
       hoverEnabled.value = data.user.hover_enabled ?? true
       hoverDelay.value = data.user.hover_delay ?? 500
+      canUseAI.value = data.user.can_use_ai ?? true
       isLoggedIn.value = true
       // Update session with latest fields (re-use existing token)
       saveSession(data.user, s.token)
@@ -271,6 +277,7 @@ export function useAuth() {
     canCustomize.value = null
     hoverEnabled.value = true
     hoverDelay.value = 500
+    canUseAI.value = true
     isLoggedIn.value = false
     clearSession()
     showModal.value = false
@@ -337,6 +344,7 @@ export function useAuth() {
     canCustomize,
     hoverEnabled,
     hoverDelay,
+    canUseAI,
     isLoggedIn,
     needsSetup,
     checkInitStatus,

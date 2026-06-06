@@ -18,9 +18,9 @@ const route = useRoute()
 const isAdminPage = computed(() => route.path === '/admin')
 
 const theme = useTheme()
-const { navLinks, categories, fetchNavData } = useNavData()
-const search = useSearch(navLinks, categories)
 const auth = useAuth()
+const { navLinks, categories, fetchNavData } = useNavData()
+const search = useSearch(navLinks, categories, auth.currentUserId)
 const { checkInitStatus } = auth
 const sidebar = useSidebar()
 const clicks = useClicks()
