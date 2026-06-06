@@ -150,6 +150,15 @@ router.get('/data', optionalAuth, async (req, res) => {
     }
     // Admin: no review filter — sees everything
 
+    // User's own links first (within each category)
+    let linkOrderBy
+    if (req.user && !req.user.is_admin) {
+      linkOrderBy = `l.category_id ASC, CASE WHEN l.user_id = ? THEN 0 ELSE 1 END, l.sort_order ASC, l.id ASC`
+      linkParams.push(req.user.id)
+    } else {
+      linkOrderBy = `l.category_id ASC, l.sort_order ASC, l.id ASC`
+    }
+
     const [links] = await pool.query(
       `SELECT l.*, COALESCE(c.click_count, 0) AS click_count, u.username AS owner_username
        FROM nav_links l
@@ -160,7 +169,7 @@ router.get('/data', optionalAuth, async (req, res) => {
        ) c ON l.id = c.link_id
        LEFT JOIN users u ON l.user_id = u.id
        WHERE ${linkWhere}${reviewFilter}
-       ORDER BY l.category_id ASC, l.sort_order ASC, l.id ASC`,
+       ORDER BY ${linkOrderBy}`,
       linkParams,
     )
 
@@ -170,7 +179,18 @@ router.get('/data', optionalAuth, async (req, res) => {
       }
     }
 
-    res.json({ categories, navLinks: links, customizationEnabled })
+    // For non-admin users: hide categories that have no visible links
+    // (e.g. a public approved category whose links are all private/pending)
+    // Exception: category owners can always see their own categories (even empty)
+    let visibleCategories = categories
+    if (!req.user || !req.user.is_admin) {
+      const visibleCategoryIds = new Set(links.map(l => l.category_id))
+      visibleCategories = categories.filter(c =>
+        visibleCategoryIds.has(c.id) || (req.user && c.user_id === req.user.id)
+      )
+    }
+
+    res.json({ categories: visibleCategories, navLinks: links, customizationEnabled })
   } catch (err) {
     console.error('[nav/data]', err)
     res.status(500).json({ error: '服务器内部错误' })

@@ -262,7 +262,8 @@ const TOOLTIP_WIDTH = 320 // w-80 = 320px, max 90vw
 const TOOLTIP_GAP = 12
 
 function handleMouseEnter(e) {
-  if (!hoverEnabled.value) return
+  // Disable hover on touch/mobile devices (no real hover capability)
+  if (!hoverEnabled.value || !window.matchMedia('(hover: hover)').matches) return
   const target = e.currentTarget
   clearTimeout(hoverTimer)
   hoverTimer = setTimeout(() => {
@@ -363,7 +364,7 @@ onUnmounted(() => {
     target="_blank"
     rel="noopener noreferrer"
     :aria-label="`打开 ${link.title} — ${link.description}`"
-    class="group relative block p-5 transition-all duration-300 cursor-pointer border select-none"
+    class="group relative block p-3 sm:p-5 transition-all duration-300 cursor-pointer border select-none"
     :style="{
       backgroundColor: 'var(--bg-card)',
       borderColor: 'var(--border-card)',
@@ -391,10 +392,10 @@ onUnmounted(() => {
       e.currentTarget.style.transform = 'translateY(-2px)';
     }"
   >
-    <!-- Edit overlay (appears in edit mode when user owns this link) -->
+    <!-- Edit overlay (edit mode, always visible when user owns link) -->
     <div
       v-if="editMode && isOwner"
-      class="absolute top-2 right-2 flex items-center gap-0.5 z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+      class="absolute top-2 right-2 flex items-center gap-0.5 z-10"
     >
       <button
         @click.prevent.stop="$emit('edit', link)"
@@ -415,10 +416,10 @@ onUnmounted(() => {
     </div>
 
     <!-- Card content -->
-    <div class="flex items-center gap-4">
+    <div class="flex items-center gap-3 sm:gap-4">
       <!-- Icon container -->
       <div
-        class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-colors duration-300"
+        class="w-9 h-9 sm:w-11 sm:h-11 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 transition-colors duration-300"
         :style="{
           backgroundColor: 'var(--bg-badge)',
           borderColor: 'var(--border-card)',
@@ -428,7 +429,7 @@ onUnmounted(() => {
         <IconRenderer
           :url="link.url"
           :icon="link.icon"
-          :size="24"
+          :size="20"
           :stroke-width="1.5"
           style="color: var(--icon-color)"
         />
@@ -438,7 +439,7 @@ onUnmounted(() => {
       <div class="overflow-hidden min-w-0 space-y-0.5 flex-1">
         <div class="flex items-center gap-1.5">
           <h4
-            class="text-sm font-bold tracking-tight truncate"
+            class="text-xs sm:text-sm font-bold tracking-tight truncate"
             :style="{ color: 'var(--text-primary)' }"
           >
             {{ link.title }}
@@ -447,11 +448,11 @@ onUnmounted(() => {
             :size="12"
             :stroke-width="2.5"
             :color="'var(--text-muted)'"
-            class="opacity-0 group-hover:opacity-100 transition-all duration-200 shrink-0 translate-x-1 group-hover:translate-x-0"
+            class="hidden sm:inline opacity-0 group-hover:opacity-100 transition-all duration-200 shrink-0 translate-x-1 group-hover:translate-x-0"
           />
         </div>
         <p
-          class="text-xs leading-relaxed truncate"
+          class="text-[10px] sm:text-xs leading-relaxed truncate"
           :style="{ color: 'var(--text-muted)' }"
         >
           {{ link.description }}

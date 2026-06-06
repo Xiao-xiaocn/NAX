@@ -371,6 +371,31 @@ router.get('/me', async (req, res) => {
       }
     } catch { /* ignore — non-critical */ }
 
+    // Fetch review status counts for user's links & categories
+    try {
+      const [linkCounts] = await pool.query(
+        `SELECT review_status, COUNT(*) AS cnt FROM nav_links
+         WHERE user_id = ? AND review_status IN ('pending','approved','rejected','banned')
+         GROUP BY review_status`,
+        [user.id]
+      )
+      user.linkReview = {}
+      for (const row of linkCounts) {
+        user.linkReview[row.review_status] = row.cnt
+      }
+
+      const [catCounts] = await pool.query(
+        `SELECT review_status, COUNT(*) AS cnt FROM categories
+         WHERE user_id = ? AND review_status IN ('pending','approved','rejected','banned')
+         GROUP BY review_status`,
+        [user.id]
+      )
+      user.categoryReview = {}
+      for (const row of catCounts) {
+        user.categoryReview[row.review_status] = row.cnt
+      }
+    } catch { /* ignore — non-critical */ }
+
     res.json({ user })
   } catch (err) {
     console.error('[auth/me]', err)

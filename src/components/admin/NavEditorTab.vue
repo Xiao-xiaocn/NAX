@@ -563,8 +563,22 @@ function openClickDetail(link) {
                   <ExternalLink :size="10" :stroke-width="2" />
                 </button>
               </div>
-              <div class="text-[10px] truncate" :style="{ color: 'var(--text-muted)' }">
-                {{ link.url }}
+              <div class="flex items-center gap-2">
+                <span class="text-[10px] truncate" :style="{ color: 'var(--text-muted)' }">
+                  {{ link.url }}
+                </span>
+                <span
+                  v-if="link.user_id"
+                  class="text-[9px] font-semibold px-1.5 py-0.5 rounded shrink-0"
+                  :style="{ backgroundColor: 'var(--bg-badge)', color: 'var(--text-muted)' }"
+                >
+                  {{ link.owner_username || '用户#' + link.user_id }}
+                </span>
+                <span
+                  v-else
+                  class="text-[9px] font-semibold px-1.5 py-0.5 rounded shrink-0"
+                  :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }"
+                >系统</span>
               </div>
             </div>
 

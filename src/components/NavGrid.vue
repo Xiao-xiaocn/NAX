@@ -5,6 +5,7 @@ import {
 } from '@lucide/vue'
 import { useEditMode } from '../composables/useEditMode'
 import { useNavData } from '../composables/useNavData'
+import { useGridColumns } from '../composables/useGridColumns'
 import NavCard from './NavCard.vue'
 import IconRenderer from './admin/IconRenderer.vue'
 import CategoryFormModal from './admin/CategoryFormModal.vue'
@@ -15,6 +16,7 @@ const auth = inject('auth', null)
 const { editMode } = useEditMode()
 const { navLinks, categories, customizationEnabled, deleteMyCategory, deleteMyLink, createMyCategory,
   updateMyCategory, createMyLink, updateMyLink } = useNavData()
+const { gridColsMobile, gridColsDesktop } = useGridColumns()
 
 // Can user customize? Per-user override > global setting
 const canUserCustomize = computed(() => {
@@ -22,6 +24,26 @@ const canUserCustomize = computed(() => {
   if (override === 1) return true
   if (override === 0) return false
   return customizationEnabled.value
+})
+
+// Grid columns: mobile + desktop settings with dynamic Tailwind classes.
+// 0 = auto (responsive fallback chain)
+const gridColClass = computed(() => {
+  const m = gridColsMobile.value   // 0=auto(2), 1, 2
+  const d = gridColsDesktop.value  // 0=auto, 2-6
+
+  // Resolve each breakpoint to a concrete column count
+  const base = m === 0 ? 2 : m               // auto→2, or user choice
+  const sm   = m === 0 ? 2 : m === 1 ? 1 : 2 // auto→2, 1→1, 2→2
+  const md   = d === 0 ? 3 : Math.max(base, d)
+  const lg   = d === 0 ? 4 : d
+
+  return [
+    `grid-cols-${base}`,
+    `sm:grid-cols-${sm}`,
+    `md:grid-cols-${md}`,
+    `lg:grid-cols-${lg}`,
+  ].join(' ')
 })
 
 // ── Category edit modals ──
@@ -274,7 +296,7 @@ const addLinkCategory = ref(null)
 
             <!-- Section grid -->
             <div
-              class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5"
+              :class="['grid', gridColClass, 'gap-2 sm:gap-4 lg:gap-5']"
             >
               <div
                 v-for="link in section.links"

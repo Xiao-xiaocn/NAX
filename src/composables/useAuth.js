@@ -85,6 +85,8 @@ const hoverEnabled = ref(hasSession ? stored.hover_enabled ?? true : true)
 const hoverDelay = ref(hasSession ? stored.hover_delay ?? 500 : 500)
 const canUseAI = ref(hasSession ? stored.can_use_ai ?? true : true)
 const isLoggedIn = ref(hasSession)
+const linkReview = ref({})       // { pending: n, approved: n, rejected: n, banned: n }
+const categoryReview = ref({})   // { pending: n, approved: n, rejected: n, banned: n }
 const needsSetup = ref(false)   // true when no users exist (initial setup mode)
 const showModal = ref(false)
 const loginTab = ref('login') // 'login' | 'register' | 'forgot'
@@ -237,6 +239,8 @@ export function useAuth() {
           hoverEnabled.value = true
           hoverDelay.value = 500
           canUseAI.value = true
+          linkReview.value = {}
+          categoryReview.value = {}
           isLoggedIn.value = false
           return null
         }
@@ -253,6 +257,8 @@ export function useAuth() {
       hoverEnabled.value = data.user.hover_enabled ?? true
       hoverDelay.value = data.user.hover_delay ?? 500
       canUseAI.value = data.user.can_use_ai ?? true
+      linkReview.value = data.user.linkReview || {}
+      categoryReview.value = data.user.categoryReview || {}
       isLoggedIn.value = true
       // Update session with latest fields (re-use existing token)
       saveSession(data.user, s.token)
@@ -285,6 +291,8 @@ export function useAuth() {
     hoverEnabled.value = true
     hoverDelay.value = 500
     canUseAI.value = true
+    linkReview.value = {}
+    categoryReview.value = {}
     isLoggedIn.value = false
     clearSession()
     showModal.value = false
@@ -355,6 +363,8 @@ export function useAuth() {
     hoverEnabled,
     hoverDelay,
     canUseAI,
+    linkReview,
+    categoryReview,
     isLoggedIn,
     needsSetup,
     checkInitStatus,

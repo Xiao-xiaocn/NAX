@@ -36,5 +36,9 @@ export default {
       },
     },
   },
+  safelist: [
+    // Dynamic grid-cols classes for user-customizable columns (2-6, +1 for auto)
+    { pattern: /^grid-cols-[1-6]$/, variants: ['sm', 'md', 'lg'] },
+  ],
   plugins: [],
 }
