@@ -815,11 +815,16 @@ router.put('/links/review/:linkId', async (req, res) => {
 
     const reviewStatus = action === 'approve' ? 'approved' : (action === 'reject' ? 'rejected' : 'banned')
 
+    // Build UPDATE: reject/ban also set is_public = 0 (auto-private)
+    const updateFields = ['review_status = ?', 'review_reason = ?', 'reviewed_by = ?', 'reviewed_at = NOW()']
+    const updateParams = [reviewStatus, reason || null, req.user.id]
+    if (action === 'reject' || action === 'ban') {
+      updateFields.push('is_public = 0')
+    }
+
     await pool.query(
-      `UPDATE nav_links
-       SET review_status = ?, review_reason = ?, reviewed_by = ?, reviewed_at = NOW()
-       WHERE id = ?`,
-      [reviewStatus, reason || null, req.user.id, linkId],
+      `UPDATE nav_links SET ${updateFields.join(', ')} WHERE id = ?`,
+      [...updateParams, linkId],
     )
 
     // Fetch updated link
@@ -849,6 +854,122 @@ router.put('/links/review/:linkId', async (req, res) => {
     })
   } catch (err) {
     console.error('[admin/links/review]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ═══════════════════════════════════════════════════════
+//  CATEGORY REVIEW (admin)
+// ═══════════════════════════════════════════════════════
+
+// ── GET /api/admin/categories/review ──────────────────
+
+router.get('/categories/review', async (req, res) => {
+  try {
+    const { status, user_id } = req.query
+    const validStatuses = ['pending', 'approved', 'rejected', 'banned']
+
+    let query = `
+      SELECT c.*, u.username AS owner_username,
+             r.username AS reviewer_username,
+             (SELECT COUNT(*) FROM nav_links WHERE category_id = c.id) AS link_count
+      FROM categories c
+      LEFT JOIN users u ON c.user_id = u.id
+      LEFT JOIN users r ON c.reviewed_by = r.id
+    `
+    const conditions = ['c.user_id IS NOT NULL']  // Only user-owned categories
+    const params = []
+
+    if (status && validStatuses.includes(status)) {
+      conditions.push('c.review_status = ?')
+      params.push(status)
+    }
+
+    if (user_id) {
+      conditions.push('c.user_id = ?')
+      params.push(Number(user_id))
+    }
+
+    query += ' WHERE ' + conditions.join(' AND ')
+    query += ' ORDER BY c.review_status ASC, c.created_at DESC'
+
+    const [categories] = await pool.query(query, params)
+
+    // Count by status
+    const [counts] = await pool.query(
+      'SELECT review_status, COUNT(*) AS count FROM categories WHERE user_id IS NOT NULL GROUP BY review_status'
+    )
+    const statusCounts = {}
+    for (const r of counts) {
+      statusCounts[r.review_status] = r.count
+    }
+
+    res.json({
+      categories,
+      statusCounts: {
+        pending: statusCounts.pending || 0,
+        approved: statusCounts.approved || 0,
+        rejected: statusCounts.rejected || 0,
+        banned: statusCounts.banned || 0,
+      },
+    })
+  } catch (err) {
+    console.error('[admin/categories/review]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
+})
+
+// ── PUT /api/admin/categories/review/:categoryId ───────
+
+router.put('/categories/review/:categoryId', async (req, res) => {
+  try {
+    const { categoryId } = req.params
+    const { action, reason } = req.body
+
+    const validActions = ['approve', 'reject', 'ban']
+    if (!validActions.includes(action)) {
+      return res.status(400).json({ error: 'action 必须为 approve, reject 或 ban' })
+    }
+
+    // Verify category exists
+    const [existing] = await pool.query('SELECT * FROM categories WHERE id = ?', [categoryId])
+    if (existing.length === 0) {
+      return res.status(404).json({ error: '分类不存在' })
+    }
+
+    const reviewStatus = action === 'approve' ? 'approved' : (action === 'reject' ? 'rejected' : 'banned')
+
+    // Build UPDATE: reject/ban also set is_public = 0 (auto-private)
+    const updateFields = ['review_status = ?', 'review_reason = ?', 'reviewed_by = ?', 'reviewed_at = NOW()']
+    const updateParams = [reviewStatus, reason || null, req.user.id]
+    if (action === 'reject' || action === 'ban') {
+      updateFields.push('is_public = 0')
+    }
+
+    await pool.query(
+      `UPDATE categories SET ${updateFields.join(', ')} WHERE id = ?`,
+      [...updateParams, categoryId],
+    )
+
+    // Fetch updated category
+    const [rows] = await pool.query(
+      `SELECT c.*, u.username AS owner_username,
+              r.username AS reviewer_username,
+              (SELECT COUNT(*) FROM nav_links WHERE category_id = c.id) AS link_count
+       FROM categories c
+       LEFT JOIN users u ON c.user_id = u.id
+       LEFT JOIN users r ON c.reviewed_by = r.id
+       WHERE c.id = ?`,
+      [categoryId],
+    )
+
+    const actionLabels = { approve: '已批准', reject: '已打回', ban: '已封禁' }
+    res.json({
+      message: `分类 "${existing[0].label}" ${actionLabels[action]}`,
+      category: rows[0],
+    })
+  } catch (err) {
+    console.error('[admin/categories/review]', err)
     res.status(500).json({ error: '服务器内部错误' })
   }
 })

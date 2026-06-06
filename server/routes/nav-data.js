@@ -32,21 +32,38 @@ async function checkCustomization(req, res, next) {
   }
 }
 
+// ── Helper: revert category to private if no public links remain ──
+async function revertCategoryIfNoPublicLinks(categoryId) {
+  const [publicLinks] = await pool.query(
+    'SELECT COUNT(*) as cnt FROM nav_links WHERE category_id = ? AND is_public = 1',
+    [categoryId]
+  )
+  if (publicLinks[0].cnt === 0) {
+    await pool.query(
+      "UPDATE categories SET is_public = 0, review_status = 'approved', review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public = 1",
+      [categoryId]
+    )
+  }
+}
+
 // ═══════════════════════════════════════════════════════
 //  PUBLIC: Navigation data (auth-aware visibility)
 // ═══════════════════════════════════════════════════════
 
 router.get('/data', optionalAuth, async (req, res) => {
   try {
-    // Fetch user preferences (hide_default_nav, can_customize) for authenticated users
+    // Fetch user preferences (hide_default_nav permission + hide_nav_pref toggle, can_customize) for authenticated users
     if (req.user && !req.user.is_admin) {
       try {
         const [prefs] = await pool.query(
-          'SELECT hide_default_nav, can_customize FROM users WHERE id = ?',
+          'SELECT hide_default_nav, hide_nav_pref, can_customize FROM users WHERE id = ?',
           [req.user.id],
         )
         if (prefs.length > 0) {
-          req.user.hide_default_nav = !!prefs[0].hide_default_nav
+          // hide_default_nav = PERMISSION, hide_nav_pref = user PREFERENCE
+          const perm = !!prefs[0].hide_default_nav
+          const pref = prefs[0].hide_nav_pref
+          req.user.hide_default_nav = pref !== null ? !!pref : perm  // effective
           req.user.can_customize = prefs[0].can_customize // null | 0 | 1
         }
       } catch { /* ignore — non-critical */ }
@@ -85,22 +102,22 @@ router.get('/data', optionalAuth, async (req, res) => {
       const hideDefault = req.user.hide_default_nav && hideDefaultNavEnabled
 
       if (hideDefault) {
-        // Only own items
-        catWhere = '(user_id = ?)'
-        linkWhere = '(l.user_id = ?)'
+        // Own items (any review_status) + other users' APPROVED public items
+        catWhere = "(user_id = ? OR (is_public = 1 AND user_id IS NOT NULL AND review_status = 'approved'))"
+        linkWhere = '(l.user_id = ? OR (l.is_public = 1 AND l.user_id IS NOT NULL))'
         catParams = [req.user.id]
         linkParams = [req.user.id]
       } else {
-        // System defaults (user_id IS NULL) + own items
-        catWhere = '(user_id IS NULL OR user_id = ?)'
-        linkWhere = '(l.user_id IS NULL OR l.user_id = ?)'
+        // System defaults + own items + other users' APPROVED public items
+        catWhere = "(user_id IS NULL OR user_id = ? OR (is_public = 1 AND user_id IS NOT NULL AND review_status = 'approved'))"
+        linkWhere = '(l.user_id IS NULL OR l.user_id = ? OR (l.is_public = 1 AND l.user_id IS NOT NULL))'
         catParams = [req.user.id]
         linkParams = [req.user.id]
       }
     } else {
-      // Anonymous: only public items
-      catWhere = 'is_public = 1'
-      linkWhere = 'l.is_public = 1'
+      // Anonymous: only APPROVED public items
+      catWhere = "is_public = 1 AND review_status = 'approved'"
+      linkWhere = "l.is_public = 1 AND l.review_status = 'approved'"
       catParams = []
       linkParams = []
     }
@@ -123,8 +140,8 @@ router.get('/data', optionalAuth, async (req, res) => {
     let reviewFilter = ''
     if (!req.user || !req.user.is_admin) {
       if (req.user) {
-        // Authenticated non-admin: show approved + own pending, hide rejected/banned
-        reviewFilter = " AND (l.review_status = 'approved' OR (l.review_status = 'pending' AND l.user_id = ?))"
+        // Authenticated non-admin: show approved + own pending + own rejected (banned stays hidden)
+        reviewFilter = " AND (l.review_status = 'approved' OR (l.user_id = ? AND l.review_status IN ('pending', 'rejected')))"
         linkParams.push(req.user.id)
       } else {
         // Anonymous: only show approved public links
@@ -506,9 +523,13 @@ router.post('/my/categories', requireAuth, checkCustomization, async (req, res) 
     const [maxRow] = await pool.query('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM categories')
     const sortOrder = maxRow[0]?.next || 0
 
+    // Public user categories go to pending review
+    const isPublicCat = is_public ? 1 : 0
+    const catReviewStatus = isPublicCat ? 'pending' : 'approved'
+
     await pool.query(
-      'INSERT INTO categories (id, label, icon, sort_order, user_id, is_public) VALUES (?, ?, ?, ?, ?, ?)',
-      [actualId, label, icon, sortOrder, actualUserId, is_public ? 1 : 0],
+      'INSERT INTO categories (id, label, icon, sort_order, user_id, is_public, review_status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [actualId, label, icon, sortOrder, actualUserId, isPublicCat, catReviewStatus],
     )
 
     const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [actualId])
@@ -548,11 +569,41 @@ router.put('/my/categories/:id', requireAuth, checkCustomization, async (req, re
     const { id } = req.params
     const { label, icon, is_public } = req.body
 
+    // Check ownership and current status
+    const [own] = await pool.query('SELECT user_id, review_status, is_public FROM categories WHERE id = ?', [id])
+    if (own.length === 0) {
+      return res.status(404).json({ error: '分类不存在' })
+    }
+    if (own[0].user_id !== req.user.id) {
+      return res.status(403).json({ error: '无权编辑此分类' })
+    }
+    // Banned categories cannot be modified
+    if (own[0].review_status === 'banned') {
+      return res.status(403).json({ error: '该分类已被管理员封禁，无法修改' })
+    }
+
+    const currentStatus = own[0].review_status
+    const wasPublic = own[0].is_public === 1
+
     const updates = []
     const params = []
     if (label !== undefined) { updates.push('label = ?'); params.push(label) }
     if (icon !== undefined) { updates.push('icon = ?'); params.push(icon) }
-    if (is_public !== undefined) { updates.push('is_public = ?'); params.push(is_public ? 1 : 0) }
+    if (is_public !== undefined) {
+      updates.push('is_public = ?')
+      params.push(is_public ? 1 : 0)
+      if (is_public) {
+        // Making public → enter review queue (or re-enter if rejected)
+        updates.push("review_status = 'pending'", 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
+      } else {
+        // Making private → auto-approved, no review needed
+        updates.push("review_status = 'approved'", 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
+      }
+    } else if (currentStatus === 'rejected') {
+      // Editing a rejected category without toggling visibility → re-enter review
+      updates.push("review_status = 'pending'", 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
+    }
+
     if (updates.length === 0) {
       return res.status(400).json({ error: '无更新字段' })
     }
@@ -674,6 +725,14 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
       [actualId, title, description, url, icon, JSON.stringify(tags), actualCategoryId, sortOrder, actualUserId, is_public ? 1 : 0, reviewStatus],
     )
 
+    // If link is public, ensure category enters public review (if not already approved public)
+    if (isPublic) {
+      await pool.query(
+        "UPDATE categories SET is_public = 1, review_status = 'pending', review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public = 0",
+        [actualCategoryId]
+      )
+    }
+
     const [rows] = await pool.query(
       `SELECT l.*, COALESCE(c.click_count, 0) AS click_count
        FROM nav_links l
@@ -734,8 +793,8 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
     const { id } = req.params
     const { title, description, url, icon, tags, category_id, is_public } = req.body
 
-    // Check ownership
-    const [own] = await pool.query('SELECT user_id FROM nav_links WHERE id = ?', [id])
+    // Check ownership and review status (also get current is_public + category_id for auto-revert)
+    const [own] = await pool.query('SELECT user_id, review_status, is_public, category_id FROM nav_links WHERE id = ?', [id])
     if (own.length === 0) {
       return res.status(404).json({ error: '链接不存在' })
     }
@@ -743,7 +802,13 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
       // Non-owners cannot edit links
       return res.status(403).json({ error: '无权编辑此链接' })
     }
+    if (own[0].review_status === 'banned') {
+      return res.status(403).json({ error: '该链接已被管理员封禁，无法修改' })
+    }
 
+    const currentStatus = own[0].review_status
+    const oldIsPublic = !!own[0].is_public
+    const oldCategoryId = own[0].category_id
     const updates = []
     const params = []
     if (title !== undefined) { updates.push('title = ?'); params.push(title) }
@@ -764,6 +829,10 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
         updates.push('review_status = ?')
         params.push('approved')
       }
+    } else if (currentStatus === 'rejected') {
+      // Editing a rejected link (without toggling visibility) → re-enter review
+      updates.push('review_status = ?', 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
+      params.push('pending')
     }
     if (category_id !== undefined) {
       // Resolve category_id — try user-prefixed version first (for user-owned categories)
@@ -807,6 +876,30 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
       return res.status(404).json({ error: '链接不存在或无权操作' })
     }
 
+    // ── Auto-public / auto-revert category based on link changes ──
+    // Re-fetch current state after update to determine final is_public + category_id
+    const [currentLink] = await pool.query('SELECT is_public, category_id FROM nav_links WHERE id = ?', [id])
+    const finalIsPublic = currentLink.length > 0 ? !!currentLink[0].is_public : false
+    const finalCategoryId = currentLink.length > 0 ? currentLink[0].category_id : null
+
+    if (finalCategoryId) {
+      // Category changed? → old category lost a link, new category gained one
+      const categoryChanged = oldCategoryId !== finalCategoryId
+
+      // 1) Old category: revert to private if no public links remain
+      if (oldIsPublic && (!finalIsPublic || categoryChanged)) {
+        await revertCategoryIfNoPublicLinks(oldCategoryId)
+      }
+
+      // 2) New category: auto-public if link became public or moved here as public
+      if (finalIsPublic && (!oldIsPublic || categoryChanged)) {
+        await pool.query(
+          "UPDATE categories SET is_public = 1, review_status = 'pending', review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public = 0",
+          [finalCategoryId]
+        )
+      }
+    }
+
     const [rows] = await pool.query(
       `SELECT l.*, COALESCE(c.click_count, 0) AS click_count
        FROM nav_links l
@@ -830,8 +923,8 @@ router.delete('/my/links/:id', requireAuth, checkCustomization, async (req, res)
   try {
     const { id } = req.params
 
-    // Check ownership
-    const [own] = await pool.query('SELECT user_id FROM nav_links WHERE id = ?', [id])
+    // Check ownership and review status (also get is_public + category_id for auto-revert)
+    const [own] = await pool.query('SELECT user_id, review_status, is_public, category_id FROM nav_links WHERE id = ?', [id])
     if (own.length === 0) {
       return res.status(404).json({ error: '链接不存在' })
     }
@@ -841,12 +934,25 @@ router.delete('/my/links/:id', requireAuth, checkCustomization, async (req, res)
       return res.status(403).json({ error: '无权删除此链接' })
     }
 
+    // Banned links cannot be deleted by owner (rejected links can)
+    if (own[0].review_status === 'banned') {
+      return res.status(403).json({ error: '该链接已被管理员封禁，无法删除' })
+    }
+
+    const wasPublic = !!own[0].is_public
+    const linkCategoryId = own[0].category_id
+
     const [result] = await pool.query(
       'DELETE FROM nav_links WHERE id = ? AND user_id = ?',
       [id, req.user.id],
     )
     if (result.affectedRows === 0) {
       return res.status(404).json({ error: '链接不存在或无权操作' })
+    }
+
+    // If deleted link was public, revert category to private if no public links remain
+    if (wasPublic && linkCategoryId) {
+      await revertCategoryIfNoPublicLinks(linkCategoryId)
     }
 
     res.json({ message: '链接已删除' })

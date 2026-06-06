@@ -60,7 +60,7 @@ watch(() => props.category, (cat) => {
 
 function validate() {
   if (!id.value.trim()) { error.value = '请输入分类 ID'; return false }
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(id.value.trim())) { error.value = 'ID 只能包含小写字母、数字和连字符'; return false }
+  if (!isEdit && !/^[a-z0-9][a-z0-9-]*$/.test(id.value.trim())) { error.value = 'ID 只能包含小写字母、数字和连字符'; return false }
   if (!label.value.trim()) { error.value = '请输入分类名称'; return false }
   if (!isEdit && props.categories.some(c => c.id === id.value.trim())) {
     error.value = '该 ID 已存在'; return false

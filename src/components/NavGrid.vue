@@ -183,6 +183,19 @@ const addLinkCategory = ref(null)
             {{ group.label }}
           </h2>
           <span
+            v-if="group.is_public && group.user_id && group.review_status === 'approved'"
+            class="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0"
+            :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }"
+          >公开</span>
+          <span
+            v-if="group.user_id && isCategoryOwner(group) && group.review_status && group.review_status !== 'approved'"
+            class="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0"
+            :style="{
+              backgroundColor: group.review_status === 'pending' ? 'rgba(245,158,11,0.12)' : 'rgba(239,68,68,0.12)',
+              color: group.review_status === 'pending' ? '#F59E0B' : '#EF4444',
+            }"
+          >{{ group.review_status === 'pending' ? '审核中' : group.review_status === 'rejected' ? '已打回' : '已封禁' }}</span>
+          <span
             class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md"
             :style="{
               backgroundColor: 'var(--bg-badge)',

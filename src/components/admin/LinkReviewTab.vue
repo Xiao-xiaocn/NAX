@@ -287,9 +287,9 @@ onMounted(fetchReviewLinks)
             <!-- Actions -->
             <td class="px-4 py-3 text-right">
               <div class="flex items-center justify-end gap-1">
-                <!-- Approve -->
+                <!-- Approve (only pending links) -->
                 <button
-                  v-if="link.review_status !== 'approved'"
+                  v-if="link.review_status === 'pending'"
                   @click="doReview(link.id, 'approve')"
                   class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
                   :style="{ color: '#22C55E' }"

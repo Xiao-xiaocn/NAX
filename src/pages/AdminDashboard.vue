@@ -10,6 +10,7 @@ import {
 } from '@lucide/vue'
 import NavEditorTab from '../components/admin/NavEditorTab.vue'
 import LinkReviewTab from '../components/admin/LinkReviewTab.vue'
+import CategoryReviewTab from '../components/admin/CategoryReviewTab.vue'
 import AISettingsTab from '../components/admin/AISettingsTab.vue'
 
 const router = useRouter()
@@ -21,6 +22,7 @@ const tabs = computed(() => {
     { id: 'overview', label: '概览', icon: BarChart3 },
     { id: 'nav', label: '导航编辑', icon: Layout },
     { id: 'review', label: '链接审核', icon: ShieldCheck },
+    { id: 'category-review', label: '分类审核', icon: Shield },
     { id: 'users', label: '用户', icon: Users, superOnly: true },
     { id: 'clicks', label: '点击记录', icon: MousePointerClick },
     { id: 'ai', label: 'AI 设置', icon: Bot, superOnly: true },
@@ -763,6 +765,19 @@ onMounted(fetchAll)
           </h2>
         </div>
         <LinkReviewTab />
+      </section>
+      </template>
+
+      <!-- ═══════════ CATEGORY REVIEW TAB ═══════════ -->
+      <template v-if="activeTab === 'category-review'">
+      <section>
+        <div class="flex items-center gap-2 mb-4 mt-8">
+          <Shield :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+            分类审核
+          </h2>
+        </div>
+        <CategoryReviewTab />
       </section>
       </template>
 

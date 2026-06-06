@@ -68,7 +68,7 @@ function handleContextMenu(e) {
   const menuW = 200
   let menuH = 80  // base: 查看详情 + 复制链接
   if (auth?.isLoggedIn?.value && (props.isOwner || isOwnerReactive.value)) menuH += 72  // separator + 编辑 + 删除
-  if (auth?.isLoggedIn?.value) menuH += 36  // 举报链接
+  if (auth?.isLoggedIn?.value && !(props.isOwner || isOwnerReactive.value)) menuH += 36  // 举报链接
   if (auth?.isAdmin?.value) menuH += 108  // separator + 管理员工具
 
   // Offset so cursor lands on first menu item (查看详情), not top-left corner
@@ -560,9 +560,9 @@ onUnmounted(() => {
           </button>
         </template>
 
-        <!-- Report link (logged-in users) -->
+        <!-- Report link (logged-in users, not own link) -->
         <button
-          v-if="auth?.isLoggedIn?.value"
+          v-if="auth?.isLoggedIn?.value && !(isOwner || isOwnerReactive)"
           @click="reportLink"
           class="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-all duration-150 cursor-pointer text-left"
           :style="{ color: '#F59E0B' }"

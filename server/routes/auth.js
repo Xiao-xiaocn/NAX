@@ -117,7 +117,7 @@ router.post('/register', async (req, res) => {
     const user = {
       id: result.insertId, username: uname, email: umail,
       is_admin: isFirstUser, is_super_admin: isFirstUser,
-      hide_default_nav: false, can_customize: null,
+      hide_default_nav: false, hide_nav_permission: false, can_customize: null,
       hover_enabled: true, hover_delay: 500,
     }
     const token = signToken(user)
@@ -161,7 +161,10 @@ router.post('/login', async (req, res) => {
 
     const isAdmin = !!user.is_admin
     const isSuperAdmin = !!user.is_super_admin
-    const hideDefaultNav = !!user.hide_default_nav
+    // Permission (admin-granted) vs preference (user toggle) — separate columns
+    const hideNavPermission = !!user.hide_default_nav
+    const hideNavPref = user.hide_nav_pref  // NULL = use permission as default
+    const hideDefaultNav = hideNavPref !== null ? !!hideNavPref : hideNavPermission
     const canCustomize = user.can_customize
     const hoverEnabled = user.hover_enabled ?? true
     const hoverDelay = user.hover_delay ?? 500
@@ -183,7 +186,8 @@ router.post('/login', async (req, res) => {
       user: {
         id: user.id, username: user.username, email: user.email,
         is_admin: isAdmin, is_super_admin: isSuperAdmin,
-        hide_default_nav: hideDefaultNav, can_customize: canCustomize,
+        hide_default_nav: hideDefaultNav, hide_nav_permission: hideNavPermission,
+        can_customize: canCustomize,
         hover_enabled: hoverEnabled, hover_delay: hoverDelay,
       },
       token,
@@ -346,16 +350,20 @@ router.get('/me', async (req, res) => {
       return res.status(401).json({ error: '登录已过期，请重新登录' })
     }
 
-    // Check is_admin, is_super_admin, hide_default_nav, can_customize, hover fields from DB
+    // Check is_admin, is_super_admin, hide_default_nav (permission), hide_nav_pref (preference), can_customize, hover fields from DB
     try {
       const [rows] = await pool.query(
-        'SELECT is_admin, is_super_admin, hide_default_nav, can_customize, hover_enabled, hover_delay, can_use_ai FROM users WHERE id = ?',
+        'SELECT is_admin, is_super_admin, hide_default_nav, hide_nav_pref, can_customize, hover_enabled, hover_delay, can_use_ai FROM users WHERE id = ?',
         [user.id],
       )
       if (rows.length > 0) {
         user.is_admin = !!rows[0].is_admin
         user.is_super_admin = !!rows[0].is_super_admin
-        user.hide_default_nav = !!rows[0].hide_default_nav
+        // Separate permission from preference
+        const hidePerm = !!rows[0].hide_default_nav
+        const hidePref = rows[0].hide_nav_pref
+        user.hide_default_nav = hidePref !== null ? !!hidePref : hidePerm  // effective preference
+        user.hide_nav_permission = hidePerm  // admin-granted permission gate
         user.can_customize = rows[0].can_customize
         user.hover_enabled = rows[0].hover_enabled ?? true
         user.hover_delay = rows[0].hover_delay ?? 500
@@ -384,15 +392,16 @@ router.put('/me/preferences', requireAuth, async (req, res) => {
       if (settingRows.length > 0 && settingRows[0].setting_value === 'false') {
         return res.status(403).json({ error: '管理员已关闭隐藏默认导航功能' })
       }
-      // Check per-user permission (admin-granted via permissions modal)
+      // Check per-user permission (admin-granted via permissions modal).
+      // hide_default_nav (the column) is the PERMISSION — never user-modified.
+      // hide_nav_pref (separate column) is the user's toggle PREFERENCE.
       const [userRows] = await pool.query(
-        'SELECT can_customize, hide_default_nav FROM users WHERE id = ?', [req.user.id]
+        'SELECT hide_default_nav FROM users WHERE id = ?', [req.user.id]
       )
       if (userRows.length > 0) {
-        // User needs can_customize=1 OR hide_default_nav=1 to be allowed
-        const allowed = userRows[0].can_customize === 1 || userRows[0].hide_default_nav === 1
+        const allowed = userRows[0].hide_default_nav === 1
         if (!allowed) {
-          return res.status(403).json({ error: '你暂无权限隐藏默认导航' })
+          return res.status(403).json({ error: '你暂无权限隐藏默认导航，请联系管理员开启此权限' })
         }
       }
     }
@@ -400,7 +409,8 @@ router.put('/me/preferences', requireAuth, async (req, res) => {
     const updates = []
     const params = []
     if (hide_default_nav !== undefined) {
-      updates.push('hide_default_nav = ?')
+      // Save user's toggle preference to hide_nav_pref (NOT hide_default_nav — that's the permission)
+      updates.push('hide_nav_pref = ?')
       params.push(hide_default_nav ? 1 : 0)
     }
     if (hover_enabled !== undefined) {
@@ -424,16 +434,20 @@ router.put('/me/preferences', requireAuth, async (req, res) => {
       params,
     )
 
-    // Return updated preferences
+    // Return updated preferences — compute effective hide state
     const [rows] = await pool.query(
-      'SELECT hide_default_nav, can_customize, hover_enabled, hover_delay FROM users WHERE id = ?',
+      'SELECT hide_default_nav, hide_nav_pref, can_customize, hover_enabled, hover_delay FROM users WHERE id = ?',
       [req.user.id],
     )
+    const permission = !!rows[0]?.hide_default_nav
+    const preference = rows[0]?.hide_nav_pref
+    const effectiveHide = preference !== null ? !!preference : permission
 
     res.json({
       message: '偏好已保存',
       preferences: {
-        hide_default_nav: !!rows[0]?.hide_default_nav,
+        hide_default_nav: effectiveHide,
+        hide_nav_permission: permission,
         can_customize: rows[0]?.can_customize,
         hover_enabled: rows[0]?.hover_enabled ?? true,
         hover_delay: rows[0]?.hover_delay ?? 500,

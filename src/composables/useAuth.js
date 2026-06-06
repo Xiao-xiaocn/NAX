@@ -28,6 +28,7 @@ function saveSession(user, token) {
       is_admin: user.is_admin || false,
       is_super_admin: user.is_super_admin || false,
       hide_default_nav: user.hide_default_nav || false,
+      hide_nav_permission: user.hide_nav_permission || false,
       can_customize: user.can_customize ?? null,
       hover_enabled: user.hover_enabled ?? true,
       hover_delay: user.hover_delay ?? 500,
@@ -78,6 +79,7 @@ const currentUser = ref(hasSession ? stored.username : '')
 const isAdmin = ref(hasSession ? stored.is_admin : false)
 const isSuperAdmin = ref(hasSession ? stored.is_super_admin : false)
 const hideDefaultNav = ref(hasSession ? stored.hide_default_nav : false)
+const hideNavPermission = ref(hasSession ? (stored.hide_nav_permission || false) : false)
 const canCustomize = ref(hasSession ? stored.can_customize ?? null : null)
 const hoverEnabled = ref(hasSession ? stored.hover_enabled ?? true : true)
 const hoverDelay = ref(hasSession ? stored.hover_delay ?? 500 : 500)
@@ -135,6 +137,7 @@ export function useAuth() {
     isAdmin.value = data.user.is_admin || false
     isSuperAdmin.value = data.user.is_super_admin || false
     hideDefaultNav.value = data.user.hide_default_nav || false
+    hideNavPermission.value = data.user.hide_nav_permission || false
     canCustomize.value = data.user.can_customize ?? null
     hoverEnabled.value = data.user.hover_enabled ?? true
     hoverDelay.value = data.user.hover_delay ?? 500
@@ -157,6 +160,7 @@ export function useAuth() {
     isAdmin.value = data.user.is_admin || false
     isSuperAdmin.value = data.user.is_super_admin || false
     hideDefaultNav.value = data.user.hide_default_nav || false
+    hideNavPermission.value = data.user.hide_nav_permission || false
     canCustomize.value = data.user.can_customize ?? null
     hoverEnabled.value = data.user.hover_enabled ?? true
     hoverDelay.value = data.user.hover_delay ?? 500
@@ -228,6 +232,7 @@ export function useAuth() {
           isAdmin.value = false
           isSuperAdmin.value = false
           hideDefaultNav.value = false
+          hideNavPermission.value = false
           canCustomize.value = null
           hoverEnabled.value = true
           hoverDelay.value = 500
@@ -243,6 +248,7 @@ export function useAuth() {
       isAdmin.value = data.user.is_admin || false
       isSuperAdmin.value = data.user.is_super_admin || false
       hideDefaultNav.value = data.user.hide_default_nav || false
+      hideNavPermission.value = data.user.hide_nav_permission || false
       canCustomize.value = data.user.can_customize ?? null
       hoverEnabled.value = data.user.hover_enabled ?? true
       hoverDelay.value = data.user.hover_delay ?? 500
@@ -274,6 +280,7 @@ export function useAuth() {
     isAdmin.value = false
     isSuperAdmin.value = false
     hideDefaultNav.value = false
+    hideNavPermission.value = false
     canCustomize.value = null
     hoverEnabled.value = true
     hoverDelay.value = 500
@@ -310,6 +317,7 @@ export function useAuth() {
       // Update local refs
       if (data.preferences) {
         hideDefaultNav.value = data.preferences.hide_default_nav || false
+        hideNavPermission.value = data.preferences.hide_nav_permission || false
         canCustomize.value = data.preferences.can_customize ?? null
         hoverEnabled.value = data.preferences.hover_enabled ?? true
         hoverDelay.value = data.preferences.hover_delay ?? 500
@@ -319,6 +327,7 @@ export function useAuth() {
       const session = loadSession()
       if (session) {
         session.hide_default_nav = hideDefaultNav.value
+        session.hide_nav_permission = hideNavPermission.value
         session.can_customize = canCustomize.value
         session.hover_enabled = hoverEnabled.value
         session.hover_delay = hoverDelay.value
@@ -341,6 +350,7 @@ export function useAuth() {
     isAdmin,
     isSuperAdmin,
     hideDefaultNav,
+    hideNavPermission,
     canCustomize,
     hoverEnabled,
     hoverDelay,

@@ -160,7 +160,7 @@ watch(() => props.link, (link) => {
 
 function validate() {
   if (!id.value.trim()) { error.value = '请输入链接 ID'; return false }
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(id.value.trim())) { error.value = 'ID 只能包含小写字母、数字和连字符'; return false }
+  if (!isEdit && !/^[a-z0-9][a-z0-9-]*$/.test(id.value.trim())) { error.value = 'ID 只能包含小写字母、数字和连字符'; return false }
   if (!title.value.trim()) { error.value = '请输入标题'; return false }
   if (!url.value.trim()) { error.value = '请输入 URL'; return false }
   if (!categoryId.value) { error.value = '请选择分类'; return false }

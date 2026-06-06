@@ -30,6 +30,13 @@ const canUserCustomize = computed(() => {
   return customizationEnabled.value
 })
 
+// Can user toggle hide-default-nav in preferences?
+// Gated by hide_nav_permission (admin-granted). The toggle STATE is
+// hideDefaultNav (effective preference). They are independent columns now.
+const canToggleHideDefault = computed(() => {
+  return auth.hideNavPermission.value === true
+})
+
 // Escape key to close
 function onKeydown(e) {
   if (e.key === 'Escape' && showRightSidebar.value) {
@@ -252,8 +259,8 @@ function handleLoginClick(tab) {
             </div>
           </section>
 
-          <!-- ═══ Display Section (logged-in users with customization) ═══ -->
-          <section v-if="isLoggedIn && canUserCustomize" class="space-y-3.5">
+          <!-- ═══ Display Section (logged-in users with customization or hide_default_nav) ═══ -->
+          <section v-if="isLoggedIn && canToggleHideDefault" class="space-y-3.5">
             <div class="flex items-center gap-2">
               <Eye :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
               <h4

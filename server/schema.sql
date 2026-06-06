@@ -41,11 +41,16 @@ CREATE TABLE IF NOT EXISTS categories (
   sort_order    INT           NOT NULL DEFAULT 0,
   user_id       INT UNSIGNED  DEFAULT NULL,
   is_public     TINYINT(1)    NOT NULL DEFAULT 0,
+  review_status ENUM('pending','approved','rejected','banned') NOT NULL DEFAULT 'approved',
+  review_reason VARCHAR(500)  DEFAULT NULL,
+  reviewed_by   INT UNSIGNED  DEFAULT NULL,
+  reviewed_at   DATETIME      DEFAULT NULL,
   created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_sort (sort_order),
   INDEX idx_cat_user (user_id),
   INDEX idx_cat_public (is_public),
+  INDEX idx_cat_review_status (review_status),
   CONSTRAINT fk_categories_user
     FOREIGN KEY (user_id) REFERENCES users(id)
     ON DELETE CASCADE ON UPDATE CASCADE

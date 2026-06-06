@@ -379,8 +379,23 @@ function openClickDetail(link) {
 
             <!-- Label + count -->
             <div class="flex-1 min-w-0">
-              <div class="text-xs font-semibold truncate" :style="{ color: 'var(--text-primary)' }">
-                {{ cat.label }}
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-semibold truncate" :style="{ color: 'var(--text-primary)' }">
+                  {{ cat.label }}
+                </span>
+                <span
+                  v-if="cat.is_public && cat.user_id && cat.review_status === 'approved'"
+                  class="text-[9px] font-semibold px-1 py-0.5 rounded shrink-0"
+                  :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }"
+                >公开</span>
+                <span
+                  v-if="cat.user_id && cat.review_status && cat.review_status !== 'approved'"
+                  class="text-[9px] font-semibold px-1 py-0.5 rounded shrink-0"
+                  :style="{
+                    backgroundColor: cat.review_status === 'pending' ? 'rgba(245,158,11,0.12)' : 'rgba(239,68,68,0.12)',
+                    color: cat.review_status === 'pending' ? '#F59E0B' : '#EF4444',
+                  }"
+                >{{ cat.review_status === 'pending' ? '审核中' : cat.review_status === 'rejected' ? '已打回' : '已封禁' }}</span>
               </div>
             </div>
 
