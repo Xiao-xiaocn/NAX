@@ -21,11 +21,10 @@ CREATE TABLE IF NOT EXISTS users (
   is_super_admin   TINYINT(1)   NOT NULL DEFAULT 0,
   max_categories   INT UNSIGNED NOT NULL DEFAULT 20,
   max_links        INT UNSIGNED NOT NULL DEFAULT 50,
-  can_create_links TINYINT(1)   NOT NULL DEFAULT 1,
-  can_edit_links   TINYINT(1)   NOT NULL DEFAULT 1,
-  can_delete_links TINYINT(1)   NOT NULL DEFAULT 1,
   hide_default_nav TINYINT(1)   DEFAULT NULL COMMENT 'Permission to hide default nav (NULL=follow global, 1=on, 0=off)',
+  hide_nav_pref   TINYINT(1)   DEFAULT NULL COMMENT 'User toggle preference for hiding default nav (NULL=use permission)',
   can_customize   TINYINT(1)   DEFAULT NULL,
+  can_use_ai      TINYINT(1)   NOT NULL DEFAULT 1,
   hover_enabled    TINYINT(1)   NOT NULL DEFAULT 1,
   hover_delay      INT UNSIGNED NOT NULL DEFAULT 500,
   password_hash    VARCHAR(255) NOT NULL,
@@ -115,6 +114,8 @@ CREATE TABLE IF NOT EXISTS settings (
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('leaderboard_visibility', 'public');
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('registration_enabled', 'true');
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('user_customization_enabled', 'true');
+INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('user_hide_default_nav_enabled', 'true');
+INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('allowed_email_domains', '');
 
 -- ── 验证码表 ────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS verification_codes (

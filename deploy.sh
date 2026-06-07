@@ -459,6 +459,7 @@ init_and_migrate() {
     "migrate-v6.js  # 链接审核 + 悬停偏好"
     "migrate-v7.js  # AI 权限字段"
     "migrate-v8.js  # hide_nav_pref 分离"
+    "migrate-v9.js  # hide_default_nav 三态 (NULL/0/1)"
   )
 
   for entry in "${migrations[@]}"; do
