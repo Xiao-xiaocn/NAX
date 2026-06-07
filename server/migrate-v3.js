@@ -15,22 +15,9 @@ import { config } from './env.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-// WSL2 auto-detect
-let host = config.db.host
-if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
-  try {
-    const { execSync } = await import('child_process')
-    const wslIP = execSync('wsl -e bash -c "ip addr show eth0 2>/dev/null | grep -oP \'inet \\K[\\d.]+\'"', { encoding: 'utf8', timeout: 5000 }).trim()
-    if (wslIP && /^\d+\.\d+\.\d+\.\d+$/.test(wslIP)) {
-      host = wslIP
-      console.log(`[migrate-v3] 检测到 WSL2 IP: ${host}`)
-    }
-  } catch { /* use default */ }
-}
-
 async function migrate() {
   const conn = await mysql.createConnection({
-    host,
+    host: config.db.host,
     port: config.db.port,
     user: config.db.user,
     password: config.db.password,

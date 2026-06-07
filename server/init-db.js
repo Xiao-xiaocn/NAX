@@ -1,27 +1,10 @@
 import mysql from 'mysql2/promise'
 import { readFileSync } from 'fs'
-import { execSync } from 'child_process'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { config } from './env.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-
-/**
- * Try to detect WSL IP for Windows → WSL2 connections.
- */
-function detectWslIP() {
-  try {
-    const out = execSync('wsl -e bash -c "hostname -I 2>/dev/null"', {
-      timeout: 5000,
-      encoding: 'utf-8',
-      windowsHide: true,
-    })
-    const ip = out.trim().split(/\s+/)[0]
-    if (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip)) return ip
-  } catch { /* ignore */ }
-  return null
-}
 
 async function main() {
   const password = config.db.password
@@ -30,16 +13,7 @@ async function main() {
     process.exit(1)
   }
 
-  let host = config.db.host
-
-  // Auto-detect WSL IP on Windows
-  if ((host === '127.0.0.1' || host === 'localhost') && process.platform === 'win32') {
-    const wslIP = detectWslIP()
-    if (wslIP) {
-      console.log(`Detected WSL IP: ${wslIP}`)
-      host = wslIP
-    }
-  }
+  const host = config.db.host
 
   console.log(`Connecting to MySQL at ${host}:${config.db.port}...`)
 

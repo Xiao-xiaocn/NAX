@@ -4,7 +4,6 @@
 // ============================================================
 
 import mysql from 'mysql2/promise'
-import { execSync } from 'child_process'
 import { config } from './env.js'
 
 const DB_HOST = config.db.host
@@ -13,25 +12,13 @@ const DB_USER = config.db.user
 const DB_PASSWORD = config.db.password
 const DB_NAME = config.db.database
 
-// Auto-detect WSL2 IP on Windows
-function resolveHost(host) {
-  if (process.platform !== 'win32') return host
-  if (host !== 'localhost' && host !== '127.0.0.1') return host
-  try {
-    const out = execSync('wsl hostname -I', { encoding: 'utf-8', timeout: 3000 }).trim()
-    if (out && /^\d/.test(out)) return out.split(' ')[0]
-  } catch { /* fall through */ }
-  return host
-}
-
 async function migrate() {
-  const host = resolveHost(DB_HOST)
-  console.log(`🔗 连接到 MySQL: ${host}:${DB_PORT}/${DB_NAME}`)
+  console.log(`🔗 连接到 MySQL: ${DB_HOST}:${DB_PORT}/${DB_NAME}`)
 
   let connection
   try {
     connection = await mysql.createConnection({
-      host,
+      host: DB_HOST,
       port: DB_PORT,
       user: DB_USER,
       password: DB_PASSWORD,

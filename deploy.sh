@@ -17,7 +17,8 @@
 #    API_PORT          API 端口（默认 3001）
 #    JWT_SECRET        JWT 密钥（默认自动生成）
 #    SKIP_DB_SETUP     跳过建库建用户（设为 1 表示库和用户已存在）
-#    SKIP_NPM_INSTALL  跳过 npm install（设为 1）
+#    SKIP_NPM_INSTALL  跳过 npm install + npm run build（设为 1）
+#    SKIP_BUILD        仅跳过 npm run build（设为 1，需要已安装 devDeps）
 set -euo pipefail
 
 # ── 颜色 ──────────────────────────────────────────────────────────
@@ -33,7 +34,29 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$SCRIPT_DIR"
 NON_INTERACTIVE=false
 
-# 配置默认值
+# ── 从 .env 文件加载配置（必须在设默认值之前！）─────────────────────
+
+load_dotenv() {
+  local env_path="$1"
+  if [ ! -f "$env_path" ]; then return; fi
+
+  while IFS='=' read -r key value; do
+    key=$(echo "$key" | xargs)
+    value=$(echo "$value" | xargs | sed "s/^['\"]//;s/['\"]$//")
+    case "$key" in
+      ''|''\#*|DB_ROOT_PASSWORD|SKIP_DB_SETUP|SKIP_NPM_INSTALL|SKIP_BUILD|VITE_*|TRUST_PROXY|NODE_ENV|SMTP_*) continue ;;
+    esac
+    # 仅当变量尚未通过系统环境变量设置时才从 .env 加载
+    if [ -z "${!key:-}" ] && [ -n "$key" ] && [ -n "$value" ]; then
+      printf -v "$key" '%s' "$value"
+    fi
+  done < <(grep -E '^[A-Z_]+\s*=' "$env_path" 2>/dev/null || true)
+}
+
+# .env 优先于脚本默认值（但低于系统环境变量），提前加载
+load_dotenv "${PROJECT_ROOT}/.env"
+
+# 配置默认值（仅对未设置的变量生效，优先级：系统环境 > .env > 默认值）
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-3306}"
 DB_NAME="${DB_NAME:-nax_nav}"
@@ -44,6 +67,7 @@ API_PORT="${API_PORT:-3001}"
 JWT_SECRET="${JWT_SECRET:-}"
 SKIP_DB_SETUP="${SKIP_DB_SETUP:-0}"
 SKIP_NPM_INSTALL="${SKIP_NPM_INSTALL:-0}"
+SKIP_BUILD="${SKIP_BUILD:-0}"
 
 # ── 工具函数 ──────────────────────────────────────────────────────
 
@@ -155,7 +179,25 @@ check_mysql() {
 gather_config() {
   header "Step 3/8 配置参数"
 
-  # ── 数据库主机/端口 ──
+  local env_file="${PROJECT_ROOT}/.env"
+
+  # ── .env 已存在 → 已由脚本开头加载，跳过交互 ──────
+  if [ -f "$env_file" ] && [ "$NON_INTERACTIVE" = false ]; then
+    say "检测到 .env 文件，已自动加载配置（跳过交互输入）"
+
+    echo ""
+    info "配置汇总（来自 .env）："
+    echo "  DB_HOST     = ${DB_HOST}"
+    echo "  DB_PORT     = ${DB_PORT}"
+    echo "  DB_NAME     = ${DB_NAME}"
+    echo "  DB_USER     = ${DB_USER}"
+    echo "  DB_PASSWORD = ${DB_PASSWORD:-（已设置）}"
+    echo "  API_PORT    = ${API_PORT}"
+    echo "  JWT_SECRET  = ${JWT_SECRET:0:16}..."
+    return
+  fi
+
+  # ── 交互模式 ────────────────────────────
   if [ "$NON_INTERACTIVE" = false ]; then
     echo "数据库连接信息："
     read -r -p "  MySQL 主机地址 [${DB_HOST}]: " input;  DB_HOST="${input:-${DB_HOST}}"
@@ -208,26 +250,47 @@ setup_database() {
     return
   fi
 
-  # 获取 root 密码
-  if [ -z "$DB_ROOT_PASSWORD" ] && [ "$NON_INTERACTIVE" = false ]; then
-    echo "需要 MySQL root 权限来创建数据库和用户。"
-    echo "如果 Ubuntu 使用 auth_socket 认证（sudo mysql 无需密码），直接回车。"
-    read -r -s -p "MySQL root 密码（若无密码直接回车）: " DB_ROOT_PASSWORD
-    echo ""
+  # ── 先尝试用应用账号连接（如果 .env 已配好，DB 大概率已存在）───
+  local APP_MYSQL="mysql -h${DB_HOST} -P${DB_PORT} -u${DB_USER} -p${DB_PASSWORD}"
+  if $APP_MYSQL -e "SELECT 1 FROM information_schema.schemata WHERE schema_name='${DB_NAME}'" 2>/dev/null | grep -q 1; then
+    say "数据库 ${DB_NAME} 已存在，应用用户 ${DB_USER} 可正常连接（跳过建库）"
+    return
   fi
 
-  # 构造 mysql 连接命令
+  # ── 数据库不存在，需要 root 权限 ───────────
+  warn "数据库 ${DB_NAME} 不存在或用户 ${DB_USER} 无法连接，需要 root 权限创建"
+
+  # 尝试免密连接 root（Ubuntu auth_socket / 已配置 .my.cnf）
   local MYSQL_CMD
-  if [ -z "$DB_ROOT_PASSWORD" ]; then
-    # 尝试无密码 / auth_socket
-    if command -v sudo &>/dev/null && [ "$(whoami)" != "root" ]; then
-      MYSQL_CMD="sudo mysql"
-    else
-      MYSQL_CMD="mysql"
+  local ROOT_OK=false
+
+  for try_cmd in "sudo mysql" "mysql" "mysql -uroot"; do
+    if $try_cmd -e "SELECT 1" 2>/dev/null | grep -q 1; then
+      MYSQL_CMD="$try_cmd"
+      ROOT_OK=true
+      break
     fi
-  else
-    MYSQL_CMD="mysql -h${DB_HOST} -P${DB_PORT} -uroot -p${DB_ROOT_PASSWORD}"
+  done
+
+  # 免密不行 → 问密码
+  if [ "$ROOT_OK" = false ]; then
+    if [ -n "$DB_ROOT_PASSWORD" ]; then
+      MYSQL_CMD="mysql -h${DB_HOST} -P${DB_PORT} -uroot -p${DB_ROOT_PASSWORD}"
+    elif [ "$NON_INTERACTIVE" = false ]; then
+      echo "Ubuntu 使用 auth_socket 认证可直接回车（sudo mysql 无需密码）。"
+      read -r -s -p "MySQL root 密码: " DB_ROOT_PASSWORD
+      echo ""
+      MYSQL_CMD="mysql -h${DB_HOST} -P${DB_PORT} -uroot -p${DB_ROOT_PASSWORD}"
+    else
+      die "无法连接 MySQL root（请设置 DB_ROOT_PASSWORD 环境变量）"
+    fi
+
+    if ! $MYSQL_CMD -e "SELECT 1" 2>/dev/null | grep -q 1; then
+      die "无法连接 MySQL，请检查 root 密码及 MySQL 是否运行"
+    fi
   fi
+
+  say "MySQL root 连接成功"
 
   info "创建数据库 ${DB_NAME} ..."
 
@@ -281,11 +344,13 @@ create_env_file() {
   local env_path="${PROJECT_ROOT}/.env"
 
   if [ -f "$env_path" ]; then
-    if ! confirm ".env 已存在，是否覆盖？" n; then
-      info "保留现有 .env 文件"
+    # 已有 .env → 检查是否包含必要字段
+    if grep -q 'DB_HOST=' "$env_path" 2>/dev/null && grep -q 'DB_PASSWORD=' "$env_path" 2>/dev/null; then
+      say ".env 已配置完整，跳过"
       return
     fi
-    # 备份
+    # 不完整 → 覆盖
+    warn ".env 存在但缺少必要字段，将重新生成"
     cp "$env_path" "${env_path}.bak.$(date +%Y%m%d_%H%M%S)"
     say "已备份旧 .env"
   fi
@@ -329,10 +394,14 @@ EOF
 # ── Step 6: 安装依赖 ───────────────────────────────────────────────
 
 install_deps() {
-  header "Step 6/8 安装项目依赖"
+  header "Step 6/8 安装依赖 & 构建前端"
 
   if [ "$SKIP_NPM_INSTALL" = "1" ]; then
     info "跳过 npm install（SKIP_NPM_INSTALL=1）"
+    if [ ! -d "dist" ]; then
+      warn "dist/ 目录不存在，构建步骤被跳过，前端将不可用"
+      warn "如需构建前端，请手动执行: npm install && npm run build"
+    fi
     return
   fi
 
@@ -342,16 +411,33 @@ install_deps() {
     die "未找到 package.json，请在项目根目录下运行此脚本"
   fi
 
+  # ── 自动修复版本兼容（vue-router 5→4, plugin-vue 5→6）───
+  if grep -q '"vue-router".*"\^5\.' package.json 2>/dev/null; then
+    info "检测到 vue-router@^5.x（不兼容），自动修正为 ^4.5.0 ..."
+    sed -i 's/"vue-router": "\^5\.1\.0"/"vue-router": "^4.5.0"/' package.json
+  fi
+  if grep -q '"@vitejs/plugin-vue".*"\^5\.' package.json 2>/dev/null; then
+    info "检测到 @vitejs/plugin-vue@^5.x（不兼容 Vite 6），自动修正为 ^6.0.0 ..."
+    sed -i 's/"@vitejs\/plugin-vue": "\^5\.2\.3"/"@vitejs\/plugin-vue": "^6.0.0"/' package.json
+  fi
+
   info "npm install（含构建依赖）..."
   npm install --no-audit --no-fund
 
   say "依赖安装完成"
 
   # ── 构建前端 ────────────────────────
-  info "npm run build（Vite 构建前端）..."
-  npm run build
-
-  say "前端构建完成 → dist/"
+  if [ "$SKIP_BUILD" = "1" ]; then
+    info "跳过 npm run build（SKIP_BUILD=1）"
+    if [ ! -d "dist" ]; then
+      warn "dist/ 目录不存在，前端将不可用"
+    fi
+  else
+    info "npm run build（Vite 构建前端）..."
+    npm run build
+    say "前端构建完成 → dist/"
+  fi
+}
 
 # ── Step 7: 初始化数据库 & 迁移 ─────────────────────────────────────
 
