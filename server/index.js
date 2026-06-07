@@ -97,4 +97,14 @@ app.listen(PORT, HOST, () => {
   console.log(`  ║  MySQL → ${config.db.database.padEnd(33)}║`)
   console.log('  ╚══════════════════════════════════════════╝')
   console.log('')
+
+  // Warn if using the default (public) JWT secret
+  if (config.isDefaultJwtSecret) {
+    console.warn('  ╔══════════════════════════════════════════╗')
+    console.warn('  ║  ⚠  SECURITY WARNING                     ║')
+    console.warn('  ║  JWT_SECRET is using the default value.  ║')
+    console.warn('  ║  Set JWT_SECRET in .env for production.  ║')
+    console.warn('  ╚══════════════════════════════════════════╝')
+    console.log('')
+  }
 })

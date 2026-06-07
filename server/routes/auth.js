@@ -167,7 +167,7 @@ router.post('/register', async (req, res) => {
       id: result.insertId, username: uname, email: umail,
       is_admin: isFirstUser, is_super_admin: isFirstUser,
       hide_default_nav: null, hide_nav_permission: true, can_customize: null,
-      hover_enabled: true, hover_delay: 500,
+      hover_enabled: true, hover_delay: 500, can_use_ai: 1,
     }
     const token = signToken(user)
 
@@ -230,6 +230,8 @@ router.post('/login', async (req, res) => {
     const hoverEnabled = user.hover_enabled ?? true
     const hoverDelay = user.hover_delay ?? 500
 
+    const canUseAI = user.can_use_ai ?? true
+
     const token = signToken({
       id: user.id,
       username: user.username,
@@ -240,6 +242,7 @@ router.post('/login', async (req, res) => {
       can_customize: canCustomize,
       hover_enabled: hoverEnabled,
       hover_delay: hoverDelay,
+      can_use_ai: canUseAI,
     })
 
     res.json({

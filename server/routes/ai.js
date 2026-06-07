@@ -4,10 +4,36 @@ import { requireAuth } from '../middleware/auth.js'
 
 const router = Router()
 
-/**
- * Load AI configuration from settings table.
- * Returns defaults if nothing is configured.
- */
+// ── Rate limiter (per-user, in-memory) ──────────
+
+const rateLimitMap = new Map()   // userId → { count, resetAt }
+const RATE_LIMIT = 5             // max requests
+const RATE_WINDOW = 60_000       // per 60 seconds
+
+function checkRateLimit(userId) {
+  const now = Date.now()
+  let entry = rateLimitMap.get(userId)
+  if (!entry || now > entry.resetAt) {
+    entry = { count: 0, resetAt: now + RATE_WINDOW }
+    rateLimitMap.set(userId, entry)
+  }
+  if (entry.count >= RATE_LIMIT) {
+    return { allowed: false, retryAfter: Math.ceil((entry.resetAt - now) / 1000) }
+  }
+  entry.count++
+  return { allowed: true }
+}
+
+// Clean up expired entries every 5 minutes
+setInterval(() => {
+  const now = Date.now()
+  for (const [key, val] of rateLimitMap) {
+    if (now > val.resetAt) rateLimitMap.delete(key)
+  }
+}, 300_000)
+
+// ── AI config loader ─────────────────────────────
+
 async function loadAIConfig() {
   const [rows] = await pool.query(
     "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('ai_provider', 'ai_api_key', 'ai_api_base', 'ai_model', 'ai_autocomplete_enabled')"
@@ -25,29 +51,72 @@ async function loadAIConfig() {
   }
 }
 
-/**
- * Normalize the API base URL to include /v1 if not present.
- * OpenAI-compatible endpoints all use /v1/chat/completions.
- */
+// ── SSRF-safe URL normalization ──────────────────
+
+// Private / reserved IP ranges that must never be targeted
+const BLOCKED_HOST_PATTERNS = [
+  /^127\./,                    // loopback
+  /^10\./,                     // class A private
+  /^172\.(1[6-9]|2\d|3[01])\./, // class B private
+  /^192\.168\./,               // class C private
+  /^169\.254\./,               // link-local
+  /^0\.0\.0\.0$/,
+  /^localhost$/i,
+  /^\[?::1\]?$/,
+  /^\[?fc00:/i,                // IPv6 unique local
+  /^\[?fe80:/i,                // IPv6 link-local
+]
+
+function isBlockedHost(hostname) {
+  return BLOCKED_HOST_PATTERNS.some(p => p.test(hostname))
+}
+
 function normalizeBaseURL(base) {
   let url = base.trim().replace(/\/+$/, '')
+
+  // Require HTTPS
+  if (!/^https:\/\//i.test(url)) {
+    throw new Error('AI API Base URL 必须使用 HTTPS 协议')
+  }
+
+  // Parse and validate hostname
+  let parsed
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error('AI API Base URL 格式无效')
+  }
+
+  if (isBlockedHost(parsed.hostname)) {
+    throw new Error('AI API Base URL 不允许指向内网地址')
+  }
+
   if (!url.endsWith('/v1')) {
     url += '/v1'
   }
   return url
 }
 
-/**
- * POST /api/ai/autocomplete
- * Body: { link_id?, title?, url?, categories: string[] }
- * Calls configured AI provider to fill in missing link fields.
- * Requires auth + admin must have enabled ai_autocomplete_enabled in settings.
- */
+// ── POST /api/ai/autocomplete ────────────────────
+
 router.post('/autocomplete', requireAuth, async (req, res) => {
   try {
-    // 0. Check user AI permission
-    if (!req.user.can_use_ai) {
+    // 0. Verify can_use_ai from database (not trusting JWT)
+    const [userRows] = await pool.query(
+      'SELECT can_use_ai FROM users WHERE id = ?',
+      [req.user.id]
+    )
+    if (userRows.length === 0 || !userRows[0].can_use_ai) {
       return res.status(403).json({ error: '您的 AI 使用权限已被管理员关闭' })
+    }
+
+    // 0.5 Rate limit check
+    const rateCheck = checkRateLimit(req.user.id)
+    if (!rateCheck.allowed) {
+      res.set('Retry-After', String(rateCheck.retryAfter))
+      return res.status(429).json({
+        error: `请求过于频繁，请 ${rateCheck.retryAfter} 秒后重试`,
+      })
     }
 
     // 1. Load config from DB
@@ -104,8 +173,14 @@ ${given.join('\n')}
 
 请补全链接的完整信息。`
 
-    // 3. Call AI provider (OpenAI-compatible API)
-    const apiBase = normalizeBaseURL(config.apiBase)
+    // 3. Call AI provider (SSRF-protected, HTTPS-enforced)
+    let apiBase
+    try {
+      apiBase = normalizeBaseURL(config.apiBase)
+    } catch (err) {
+      return res.status(500).json({ error: err.message })
+    }
+
     const response = await fetch(`${apiBase}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -143,7 +218,6 @@ ${given.join('\n')}
     try {
       result = JSON.parse(content)
     } catch {
-      // Try to extract JSON from markdown code block
       const match = content.match(/```(?:json)?\s*\n?([\s\S]*?)\n?```/)
       if (match) {
         try { result = JSON.parse(match[1]) } catch {

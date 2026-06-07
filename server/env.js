@@ -66,6 +66,7 @@ export const config = {
 
   /** JWT 签名密钥 */
   jwtSecret: process.env.JWT_SECRET || 'nax-jwt-secret-v2-7d2a9f1c',
+  get isDefaultJwtSecret() { return !process.env.JWT_SECRET },
 
   /** 数据库 */
   db: {
