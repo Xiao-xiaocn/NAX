@@ -50,11 +50,13 @@ onMounted(async () => {
   if (auth.needsSetup.value && !auth.isLoggedIn.value) {
     auth.openLogin('register')
   }
+  // Re-enable CSS transitions now that the theme is stable (prevents initial flash)
+  document.documentElement.removeAttribute('data-no-transition')
 })
 </script>
 
 <template>
-  <div class="h-screen flex overflow-hidden transition-all duration-500" style="background-color: var(--bg-primary); color: var(--text-primary)">
+  <div class="h-screen flex overflow-hidden" style="background-color: var(--bg-primary); color: var(--text-primary)">
     <!-- Decorative background blobs for glass theme -->
     <div
       v-if="theme.currentTheme.value === 'glass'"

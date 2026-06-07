@@ -1,11 +1,12 @@
 import crypto from 'crypto'
 import pool from '../db.js'
+import { config } from '../env.js'
 
 // ── JWT-style signed tokens ──────────────────────
 // Tokens are HMAC-SHA256 signed, survive server restarts.
 // Secret from env or a persistent default (change JWT_SECRET in .env for production).
 
-const JWT_SECRET = process.env.JWT_SECRET || 'nax-jwt-secret-v2-7d2a9f1c'
+const JWT_SECRET = config.jwtSecret
 
 // Blacklist for logged-out tokens (cleared periodically, small memory footprint)
 const blacklist = new Set()

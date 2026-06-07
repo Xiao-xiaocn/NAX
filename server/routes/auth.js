@@ -117,7 +117,7 @@ router.post('/register', async (req, res) => {
     const user = {
       id: result.insertId, username: uname, email: umail,
       is_admin: isFirstUser, is_super_admin: isFirstUser,
-      hide_default_nav: false, hide_nav_permission: false, can_customize: null,
+      hide_default_nav: null, hide_nav_permission: true, can_customize: null,
       hover_enabled: true, hover_delay: 500,
     }
     const token = signToken(user)
@@ -161,8 +161,20 @@ router.post('/login', async (req, res) => {
 
     const isAdmin = !!user.is_admin
     const isSuperAdmin = !!user.is_super_admin
+
+    // Query global hide-default-nav toggle for tristate resolution
+    let hideNavGlobalEnabled = true
+    try {
+      const [sRows] = await pool.query(
+        "SELECT setting_value FROM settings WHERE setting_key = 'user_hide_default_nav_enabled'"
+      )
+      if (sRows.length > 0) hideNavGlobalEnabled = sRows[0].setting_value !== 'false'
+    } catch { /* ignore — keep default true */ }
+
     // Permission (admin-granted) vs preference (user toggle) — separate columns
-    const hideNavPermission = !!user.hide_default_nav
+    // hide_default_nav is now tristate: NULL = follow global, 1 = force allow, 0 = force deny
+    const hideNavRaw = user.hide_default_nav  // null | 0 | 1
+    const hideNavPermission = hideNavRaw === 1 || (hideNavRaw !== 0 && hideNavGlobalEnabled)
     const hideNavPref = user.hide_nav_pref  // NULL = use permission as default
     const hideDefaultNav = hideNavPref !== null ? !!hideNavPref : hideNavPermission
     const canCustomize = user.can_customize
@@ -359,11 +371,22 @@ router.get('/me', async (req, res) => {
       if (rows.length > 0) {
         user.is_admin = !!rows[0].is_admin
         user.is_super_admin = !!rows[0].is_super_admin
-        // Separate permission from preference
-        const hidePerm = !!rows[0].hide_default_nav
+
+        // Query global hide-default-nav toggle for tristate resolution
+        let hideGlobalEnabled = true
+        try {
+          const [sRows] = await pool.query(
+            "SELECT setting_value FROM settings WHERE setting_key = 'user_hide_default_nav_enabled'"
+          )
+          if (sRows.length > 0) hideGlobalEnabled = sRows[0].setting_value !== 'false'
+        } catch { /* ignore */ }
+
+        // Separate permission from preference — now tristate (null/0/1)
+        const hideRaw = rows[0].hide_default_nav  // null | 0 | 1
+        const hidePerm = hideRaw === 1 || (hideRaw !== 0 && hideGlobalEnabled)
         const hidePref = rows[0].hide_nav_pref
         user.hide_default_nav = hidePref !== null ? !!hidePref : hidePerm  // effective preference
-        user.hide_nav_permission = hidePerm  // admin-granted permission gate
+        user.hide_nav_permission = hidePerm  // effective permission gate
         user.can_customize = rows[0].can_customize
         user.hover_enabled = rows[0].hover_enabled ?? true
         user.hover_delay = rows[0].hover_delay ?? 500
@@ -409,14 +432,17 @@ router.put('/me/preferences', requireAuth, async (req, res) => {
   try {
     const { hide_default_nav, hover_enabled, hover_delay } = req.body
 
-    // Check global toggle for hide_default_nav
+    // Check permission for hide_default_nav (tristate: NULL = follow global, 1 = force allow, 0 = force deny)
     if (hide_default_nav !== undefined && hide_default_nav) {
-      const [settingRows] = await pool.query(
-        "SELECT setting_value FROM settings WHERE setting_key = 'user_hide_default_nav_enabled'"
-      )
-      if (settingRows.length > 0 && settingRows[0].setting_value === 'false') {
-        return res.status(403).json({ error: '管理员已关闭隐藏默认导航功能' })
-      }
+      // Query global toggle
+      let hideGlobalEnabled = true
+      try {
+        const [settingRows] = await pool.query(
+          "SELECT setting_value FROM settings WHERE setting_key = 'user_hide_default_nav_enabled'"
+        )
+        if (settingRows.length > 0) hideGlobalEnabled = settingRows[0].setting_value !== 'false'
+      } catch { /* keep true */ }
+
       // Check per-user permission (admin-granted via permissions modal).
       // hide_default_nav (the column) is the PERMISSION — never user-modified.
       // hide_nav_pref (separate column) is the user's toggle PREFERENCE.
@@ -424,7 +450,8 @@ router.put('/me/preferences', requireAuth, async (req, res) => {
         'SELECT hide_default_nav FROM users WHERE id = ?', [req.user.id]
       )
       if (userRows.length > 0) {
-        const allowed = userRows[0].hide_default_nav === 1
+        const hideRaw = userRows[0].hide_default_nav  // null | 0 | 1
+        const allowed = hideRaw === 1 || (hideRaw !== 0 && hideGlobalEnabled)
         if (!allowed) {
           return res.status(403).json({ error: '你暂无权限隐藏默认导航，请联系管理员开启此权限' })
         }
@@ -464,15 +491,26 @@ router.put('/me/preferences', requireAuth, async (req, res) => {
       'SELECT hide_default_nav, hide_nav_pref, can_customize, hover_enabled, hover_delay FROM users WHERE id = ?',
       [req.user.id],
     )
-    const permission = !!rows[0]?.hide_default_nav
-    const preference = rows[0]?.hide_nav_pref
-    const effectiveHide = preference !== null ? !!preference : permission
+    // Re-query global toggle for tristate resolution (same as /login and /me)
+    let hideGlobalEnabled = true
+    try {
+      const [sRows] = await pool.query(
+        "SELECT setting_value FROM settings WHERE setting_key = 'user_hide_default_nav_enabled'"
+      )
+      if (sRows.length > 0) hideGlobalEnabled = sRows[0].setting_value !== 'false'
+    } catch { /* ignore — keep default true */ }
+
+    // Tristate permission: NULL = follow global, 1 = force allow, 0 = force deny
+    const hideRaw = rows[0]?.hide_default_nav  // null | 0 | 1
+    const hideNavPermission = hideRaw === 1 || (hideRaw !== 0 && hideGlobalEnabled)
+    const hideNavPref = rows[0]?.hide_nav_pref
+    const effectiveHide = hideNavPref !== null ? !!hideNavPref : hideNavPermission
 
     res.json({
       message: '偏好已保存',
       preferences: {
         hide_default_nav: effectiveHide,
-        hide_nav_permission: permission,
+        hide_nav_permission: hideNavPermission,
         can_customize: rows[0]?.can_customize,
         hover_enabled: rows[0]?.hover_enabled ?? true,
         hover_delay: rows[0]?.hover_delay ?? 500,

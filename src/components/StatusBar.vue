@@ -39,7 +39,7 @@ function goAdmin() {
 
 <template>
   <div
-    class="flex flex-wrap items-center gap-3 p-2.5 sm:p-3 rounded-[var(--radius-lg)] backdrop-blur-xl border transition-all duration-500"
+    class="flex flex-wrap items-center gap-3 p-2.5 sm:p-3 rounded-[var(--radius-lg)] backdrop-blur-xl border"
     :style="{
       backgroundColor: 'var(--navbar-bg)',
       borderColor: 'var(--navbar-border)',
@@ -75,8 +75,8 @@ function goAdmin() {
       </span>
     </div>
 
-    <!-- Search (flexible center, hidden when disabled) -->
-    <SearchBox v-if="searchEnabled" />
+    <!-- Search (always visible, external search gated by site setting) -->
+    <SearchBox :searchEnabled="searchEnabled" />
 
     <!-- Edit mode toggle (logged-in users with customization permission) -->
     <button

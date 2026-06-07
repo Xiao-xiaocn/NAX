@@ -4,38 +4,14 @@
 // ============================================================
 
 import mysql from 'mysql2/promise'
-import fs from 'fs'
-import path from 'path'
 import { execSync } from 'child_process'
-import { fileURLToPath } from 'url'
+import { config } from './env.js'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-
-// Load .env manually
-function loadEnv() {
-  const envPath = path.resolve(__dirname, '..', '.env')
-  if (!fs.existsSync(envPath)) {
-    console.warn('⚠ 未找到 .env 文件，使用默认配置')
-    return
-  }
-  const lines = fs.readFileSync(envPath, 'utf-8').split('\n')
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const eqIdx = trimmed.indexOf('=')
-    if (eqIdx === -1) continue
-    const key = trimmed.slice(0, eqIdx).trim()
-    const value = trimmed.slice(eqIdx + 1).trim()
-    if (!process.env[key]) process.env[key] = value
-  }
-}
-loadEnv()
-
-const DB_HOST = process.env.DB_HOST || '127.0.0.1'
-const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10)
-const DB_USER = process.env.DB_USER || 'root'
-const DB_PASSWORD = process.env.DB_PASSWORD || ''
-const DB_NAME = process.env.DB_NAME || 'nax_nav'
+const DB_HOST = config.db.host
+const DB_PORT = config.db.port
+const DB_USER = config.db.user
+const DB_PASSWORD = config.db.password
+const DB_NAME = config.db.database
 
 // Auto-detect WSL2 IP on Windows
 function resolveHost(host) {

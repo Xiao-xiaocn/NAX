@@ -6,8 +6,9 @@ import { navLinks as fallbackLinks, categories as fallbackCategories } from '../
 const API_BASE = '/api/nav'
 
 // Module-level reactive state (shared across components)
-const navLinks = ref([...fallbackLinks])
-const categories = ref([...fallbackCategories])
+// Start empty to prevent flash — fallback data only used on API failure
+const navLinks = ref([])
+const categories = ref([])
 const loading = ref(false)
 const loaded = ref(false)
 const error = ref('')
@@ -42,7 +43,15 @@ async function fetchNavData() {
     loaded.value = true
   } catch (err) {
     console.warn('[useNavData] API unavailable, using fallback data:', err.message)
-    // Keep fallback data already set in refs
+    // Populate with fallback data on failure
+    if (categories.value.length === 0) categories.value = [...fallbackCategories]
+    if (navLinks.value.length === 0) {
+      navLinks.value = [...fallbackLinks].map(l => ({
+        ...l,
+        category: l.category_id || l.category,
+        clicks: l.click_count,
+      }))
+    }
     error.value = err.message
   } finally {
     loading.value = false

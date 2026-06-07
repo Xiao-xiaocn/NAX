@@ -2,10 +2,11 @@ import { ref, watchEffect } from 'vue'
 import { useSiteSettings } from './useSiteSettings'
 
 const THEME_KEY = 'nax-theme'
+const THEME_USER_SET_KEY = 'nax-theme-user-set'
 const FALLBACK_THEME = 'apple'
 
 function getInitialTheme() {
-  // 1. User's saved preference
+  // 1. User's saved preference (or previously-applied site default)
   const saved = localStorage.getItem(THEME_KEY)
   if (saved) return saved
   // 2. Will be set after site settings load — placeholder with fallback
@@ -15,7 +16,7 @@ function getInitialTheme() {
 const currentTheme = ref(getInitialTheme())
 
 export function useTheme() {
-  // Apply theme to document
+  // Apply theme to document (sync attribute + localStorage on every change)
   watchEffect(() => {
     document.documentElement.setAttribute('data-theme', currentTheme.value)
     localStorage.setItem(THEME_KEY, currentTheme.value)
@@ -23,6 +24,8 @@ export function useTheme() {
 
   function setTheme(theme) {
     currentTheme.value = theme
+    // Mark that the user explicitly chose this theme (don't auto-override)
+    localStorage.setItem(THEME_USER_SET_KEY, '1')
   }
 
   function getTheme() {
@@ -30,12 +33,12 @@ export function useTheme() {
   }
 
   /**
-   * Apply the site's default theme if the user hasn't set a preference.
+   * Apply the site's default theme if the user hasn't explicitly chosen one.
    * Called after site settings are loaded.
    */
   function applyDefaultTheme() {
-    const saved = localStorage.getItem(THEME_KEY)
-    if (!saved) {
+    const userSet = localStorage.getItem(THEME_USER_SET_KEY)
+    if (!userSet) {
       const { defaultTheme } = useSiteSettings()
       if (defaultTheme.value) {
         currentTheme.value = defaultTheme.value

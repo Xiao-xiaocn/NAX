@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
   can_create_links TINYINT(1)   NOT NULL DEFAULT 1,
   can_edit_links   TINYINT(1)   NOT NULL DEFAULT 1,
   can_delete_links TINYINT(1)   NOT NULL DEFAULT 1,
-  hide_default_nav TINYINT(1)   NOT NULL DEFAULT 0,
+  hide_default_nav TINYINT(1)   DEFAULT NULL COMMENT 'Permission to hide default nav (NULL=follow global, 1=on, 0=off)',
   can_customize   TINYINT(1)   DEFAULT NULL,
   hover_enabled    TINYINT(1)   NOT NULL DEFAULT 1,
   hover_delay      INT UNSIGNED NOT NULL DEFAULT 500,

@@ -444,6 +444,18 @@ onUnmounted(() => {
           >
             {{ link.title }}
           </h4>
+          <!-- Review status badge (owner only, non-approved status) -->
+          <span
+            v-if="getReviewBadge() && isOwnerReactive"
+            class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0"
+            :style="{
+              backgroundColor: getReviewBadge().color + '18',
+              color: getReviewBadge().color,
+            }"
+          >
+            <component :is="getReviewBadge().icon" :size="9" :stroke-width="2" />
+            {{ getReviewBadge().label }}
+          </span>
           <ArrowUpRight
             :size="12"
             :stroke-width="2.5"

@@ -2,13 +2,14 @@
  * IP Geolocation service using ip-api.com (free, no API key).
  *
  * - Rate limit: 45 requests/minute (handled with queue + delay)
- * - Results cached in-memory forever (IPs don't change country often)
+ * - Results cached in-memory forever (IPs don't change often)
+ * - Resolves: country, region, city (detailed location)
  * - Also updates the clicks.country column for persisted cache
  */
 
 import pool from '../db.js'
 
-// In-memory cache: ip_address → country name
+// In-memory cache: ip_address → location string (e.g., "中国 广东 深圳")
 const cache = new Map()
 
 // Rate limiting: max 45 req/min = ~1 req every 1.33s
@@ -19,8 +20,8 @@ let pendingQueue = []
 let processingQueue = false
 
 /**
- * Resolve IP → country with in-memory cache + rate-limited API.
- * Returns a country name string (e.g., "China", "United States").
+ * Resolve IP → detailed location with in-memory cache + rate-limited API.
+ * Returns a location string (e.g., "中国", "中国 广东", "中国 广东 深圳").
  */
 export async function resolveCountry(ip) {
   if (!ip || ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') {
@@ -67,9 +68,9 @@ async function processQueue() {
     )
 
     for (let i = 0; i < batch.length; i++) {
-      const country = results[i].status === 'fulfilled' ? results[i].value : '未知'
-      cache.set(batch[i].ip, country)
-      batch[i].resolve(country)
+      const location = results[i].status === 'fulfilled' ? results[i].value : '未知'
+      cache.set(batch[i].ip, location)
+      batch[i].resolve(location)
     }
   }
 
@@ -79,12 +80,20 @@ async function processQueue() {
 async function resolveSingleIP(ip) {
   lastRequestTime = Date.now()
   try {
-    const res = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=country&lang=zh-CN`, {
-      signal: AbortSignal.timeout(5000),
-    })
+    const res = await fetch(
+      `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=country,regionName,city&lang=zh-CN`,
+      { signal: AbortSignal.timeout(5000) },
+    )
     if (!res.ok) return '未知'
     const data = await res.json()
-    return data.country || '未知'
+
+    // Build detailed location: "国家 区域 城市"
+    const parts = []
+    if (data.country) parts.push(data.country)
+    if (data.regionName && data.regionName !== data.country) parts.push(data.regionName)
+    if (data.city && data.city !== data.regionName) parts.push(data.city)
+
+    return parts.length > 0 ? parts.join(' ') : '未知'
   } catch {
     return '未知'
   }

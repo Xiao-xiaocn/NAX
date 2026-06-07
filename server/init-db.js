@@ -1,34 +1,11 @@
 import mysql from 'mysql2/promise'
-import { readFileSync, existsSync } from 'fs'
+import { readFileSync } from 'fs'
 import { execSync } from 'child_process'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
+import { config } from './env.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-
-// Load .env file manually
-function loadEnv() {
-  const envPath = resolve(__dirname, '..', '.env')
-  if (!existsSync(envPath)) return
-  const content = readFileSync(envPath, 'utf-8')
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const eqIdx = trimmed.indexOf('=')
-    if (eqIdx === -1) continue
-    const key = trimmed.slice(0, eqIdx).trim()
-    let value = trimmed.slice(eqIdx + 1).trim()
-    if ((value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1)
-    }
-    if (!process.env[key]) {
-      process.env[key] = value
-    }
-  }
-}
-
-loadEnv()
 
 /**
  * Try to detect WSL IP for Windows → WSL2 connections.
@@ -47,13 +24,13 @@ function detectWslIP() {
 }
 
 async function main() {
-  const password = process.env.DB_PASSWORD
+  const password = config.db.password
   if (!password) {
-    console.error('ERROR: DB_PASSWORD not set. Create a .env file (see .env.example)')
+    console.error('ERROR: DB_PASSWORD not set. Create a .env file or set environment variable.')
     process.exit(1)
   }
 
-  let host = process.env.DB_HOST || '127.0.0.1'
+  let host = config.db.host
 
   // Auto-detect WSL IP on Windows
   if ((host === '127.0.0.1' || host === 'localhost') && process.platform === 'win32') {
@@ -64,12 +41,12 @@ async function main() {
     }
   }
 
-  console.log(`Connecting to MySQL at ${host}:${process.env.DB_PORT || 3306}...`)
+  console.log(`Connecting to MySQL at ${host}:${config.db.port}...`)
 
   const conn = await mysql.createConnection({
     host,
-    port: parseInt(process.env.DB_PORT || '3306', 10),
-    user: process.env.DB_USER || 'root',
+    port: config.db.port,
+    user: config.db.user,
     password,
     multipleStatements: true,
   })

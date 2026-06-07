@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer'
+import { config } from './env.js'
 
 /**
  * Create a mail transporter.
@@ -7,7 +8,7 @@ import nodemailer from 'nodemailer'
  * and the transporter is a stub unless SMTP is explicitly configured.
  */
 
-const isProduction = process.env.NODE_ENV === 'production'
+const isProduction = config.isProduction
 
 let transporter = null
 let cachedSettings = null
@@ -54,12 +55,12 @@ async function getTransporter() {
   const dbConfig = cachedSettings || {}
 
   // Determine effective SMTP config: DB > env > null
-  const host = dbConfig.smtp_host || process.env.SMTP_HOST || ''
-  const port = parseInt(dbConfig.smtp_port || process.env.SMTP_PORT || '587', 10)
-  const secure = (dbConfig.smtp_secure || process.env.SMTP_SECURE || 'false') === 'true'
-  const user = dbConfig.smtp_user || process.env.SMTP_USER || ''
-  const pass = dbConfig.smtp_pass || process.env.SMTP_PASS || ''
-  const from = dbConfig.smtp_from || process.env.SMTP_FROM || user || 'noreply@nax-nav.local'
+  const host = dbConfig.smtp_host || config.smtp.host
+  const port = parseInt(dbConfig.smtp_port || config.smtp.port, 10)
+  const secure = (dbConfig.smtp_secure || config.smtp.secure) === 'true' || (dbConfig.smtp_secure || config.smtp.secure) === true
+  const user = dbConfig.smtp_user || config.smtp.user
+  const pass = dbConfig.smtp_pass || config.smtp.pass
+  const from = dbConfig.smtp_from || config.smtp.from || user || 'noreply@nax-nav.local'
 
   const siteName = dbConfig.site_name || 'NAX'
 

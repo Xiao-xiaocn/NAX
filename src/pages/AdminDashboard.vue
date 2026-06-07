@@ -50,7 +50,7 @@ const perms = ref({
   max_categories: 20,
   max_links: 50,
   is_admin: false,
-  can_customize: true,
+  can_customize: null,    // null = follow global, 1 = on, 0 = off
   hide_default_nav: true,
   can_use_ai: true,
 })
@@ -60,6 +60,34 @@ const permsToastType = ref('success')
 const selectedPermUserObj = computed(() =>
   users.value.find(u => u.id === selectedPermUser.value)
 )
+
+// Tristate mapping: perms.can_customize (null|1|0) ↔ radio option ('global'|'allow'|'deny')
+const canCustomizeOption = computed({
+  get() {
+    const v = perms.value.can_customize
+    if (v === null || v === undefined) return 'global'
+    return v ? 'allow' : 'deny'
+  },
+  set(val) {
+    if (val === 'global') perms.value.can_customize = null
+    else if (val === 'allow') perms.value.can_customize = 1
+    else perms.value.can_customize = 0
+  },
+})
+
+// Tristate mapping: perms.hide_default_nav (null|1|0) ↔ radio option ('global'|'allow'|'deny')
+const hideDefaultNavOption = computed({
+  get() {
+    const v = perms.value.hide_default_nav
+    if (v === null || v === undefined) return 'global'
+    return v ? 'allow' : 'deny'
+  },
+  set(val) {
+    if (val === 'global') perms.value.hide_default_nav = null
+    else if (val === 'allow') perms.value.hide_default_nav = 1
+    else perms.value.hide_default_nav = 0
+  },
+})
 const showCreateUser = ref(false)
 const newUser = reactive({ username: '', email: '', password: '', is_admin: false })
 const creatingUser = ref(false)
@@ -326,8 +354,8 @@ async function openPermsModal(userId, event) {
         max_categories: data.user.max_categories || 20,
         max_links: data.user.max_links || 50,
         is_admin: !!data.user.is_admin,
-        can_customize: !!data.user.can_customize,
-        hide_default_nav: !!data.user.hide_default_nav,
+        can_customize: data.user.can_customize,    // preserve null (follow global), 0, or 1
+        hide_default_nav: data.user.hide_default_nav,      // preserve null (follow global), 0, or 1
         can_use_ai: data.user.can_use_ai !== undefined ? !!data.user.can_use_ai : true,
       }
     }
@@ -370,8 +398,8 @@ async function savePerms() {
     const body = {
       max_categories: perms.value.max_categories,
       max_links: perms.value.max_links,
-      can_customize: perms.value.can_customize ? 1 : 0,
-      hide_default_nav: perms.value.hide_default_nav ? 1 : 0,
+      can_customize: perms.value.can_customize,
+      hide_default_nav: perms.value.hide_default_nav,
       can_use_ai: perms.value.can_use_ai ? 1 : 0,
     }
     const res = await fetch(`/api/admin/users/${userId}/permissions`, {
@@ -934,15 +962,15 @@ onMounted(fetchAll)
         <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
           <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🔍 搜索功能</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">开启或关闭首页搜索框功能。</p>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">开启：搜索框输入后回车跳转第三方搜索引擎。关闭：仅本地导航过滤，不跳转外部搜索。</p>
           <div class="flex items-center gap-3 flex-wrap">
             <label class="flex items-center gap-2 cursor-pointer">
               <input v-model="searchEnabled" :value="true" type="radio" class="accent-current" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Search :size="13" :stroke-width="1.5" /> 开启搜索</span>
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Search :size="13" :stroke-width="1.5" /> 开启第三方搜索</span>
             </label>
             <label class="flex items-center gap-2 cursor-pointer">
               <input v-model="searchEnabled" :value="false" type="radio" class="accent-current" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 关闭搜索</span>
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 仅本地过滤</span>
             </label>
           </div>
         </div>
@@ -1203,25 +1231,60 @@ onMounted(fetchAll)
               <!-- Customization permissions -->
               <div class="space-y-3">
                 <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">自定义权限</label>
-                <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
-                  :style="{
-                    backgroundColor: perms.can_customize ? 'var(--accent-soft)' : 'var(--bg-input)',
-                    borderColor: perms.can_customize ? 'var(--accent)' : 'var(--border-input)',
-                  }"
+
+                <!-- can_customize: tristate (follow global / allow / deny) -->
+                <div class="p-3 rounded-xl border space-y-2.5"
+                  :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }"
                 >
-                  <input v-model="perms.can_customize" type="checkbox" class="accent-current" />
                   <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许用户自定义分类与链接</span>
-                </label>
-                <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">允许该用户添加、编辑、删除自己的导航分类和链接</p>
-                <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
-                  :style="{
-                    backgroundColor: perms.hide_default_nav ? 'var(--accent-soft)' : 'var(--bg-input)',
-                    borderColor: perms.hide_default_nav ? 'var(--accent)' : 'var(--border-input)',
-                  }"
+                  <div class="flex items-center gap-1.5 p-0.5 rounded-lg w-fit" :style="{ backgroundColor: 'var(--bg-badge)' }">
+                    <label
+                      v-for="opt in [{v:'global',l:'跟随全局'},{v:'allow',l:'允许'},{v:'deny',l:'禁止'}]"
+                      :key="opt.v"
+                      class="px-3 py-1.5 rounded-md text-[10px] font-bold cursor-pointer transition-all duration-150 select-none"
+                      :style="{
+                        backgroundColor: canCustomizeOption === opt.v ? 'var(--bg-card)' : 'transparent',
+                        color: canCustomizeOption === opt.v ? 'var(--text-primary)' : 'var(--text-muted)',
+                        boxShadow: canCustomizeOption === opt.v ? 'var(--shadow-card)' : 'none',
+                      }"
+                    >
+                      <input v-model="canCustomizeOption" :value="opt.v" type="radio" class="sr-only" />
+                      {{ opt.l }}
+                    </label>
+                  </div>
+                  <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
+                    <template v-if="canCustomizeOption === 'global'">跟随站点设置中的全局开关</template>
+                    <template v-else-if="canCustomizeOption === 'allow'">强制允许：忽略全局设置，始终允许</template>
+                    <template v-else>强制禁止：忽略全局设置，始终禁止</template>
+                  </p>
+                </div>
+
+                <!-- hide_default_nav: tristate (follow global / allow / deny) -->
+                <div class="p-3 rounded-xl border space-y-2.5"
+                  :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }"
                 >
-                  <input v-model="perms.hide_default_nav" type="checkbox" class="accent-current" />
                   <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许隐藏默认导航</span>
-                </label>
+                  <div class="flex items-center gap-1.5 p-0.5 rounded-lg w-fit" :style="{ backgroundColor: 'var(--bg-badge)' }">
+                    <label
+                      v-for="opt in [{v:'global',l:'跟随全局'},{v:'allow',l:'允许'},{v:'deny',l:'禁止'}]"
+                      :key="opt.v"
+                      class="px-3 py-1.5 rounded-md text-[10px] font-bold cursor-pointer transition-all duration-150 select-none"
+                      :style="{
+                        backgroundColor: hideDefaultNavOption === opt.v ? 'var(--bg-card)' : 'transparent',
+                        color: hideDefaultNavOption === opt.v ? 'var(--text-primary)' : 'var(--text-muted)',
+                        boxShadow: hideDefaultNavOption === opt.v ? 'var(--shadow-card)' : 'none',
+                      }"
+                    >
+                      <input v-model="hideDefaultNavOption" :value="opt.v" type="radio" class="sr-only" />
+                      {{ opt.l }}
+                    </label>
+                  </div>
+                  <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
+                    <template v-if="hideDefaultNavOption === 'global'">跟随站点设置中的全局开关</template>
+                    <template v-else-if="hideDefaultNavOption === 'allow'">强制允许：忽略全局设置，此用户始终可以隐藏</template>
+                    <template v-else>强制禁止：忽略全局设置，此用户始终不可隐藏</template>
+                  </p>
+                </div>
                 <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">允许该用户在偏好设置中隐藏系统默认导航链接</p>
               </div>
 

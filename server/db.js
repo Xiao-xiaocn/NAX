@@ -1,34 +1,6 @@
 import mysql from 'mysql2/promise'
-import { readFileSync, existsSync } from 'fs'
 import { execSync } from 'child_process'
-import { resolve, dirname } from 'path'
-import { fileURLToPath } from 'url'
-
-const __dirname = dirname(fileURLToPath(import.meta.url))
-
-// Load .env file manually (no dependency needed)
-function loadEnv() {
-  const envPath = resolve(__dirname, '..', '.env')
-  if (!existsSync(envPath)) return
-  const content = readFileSync(envPath, 'utf-8')
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const eqIdx = trimmed.indexOf('=')
-    if (eqIdx === -1) continue
-    const key = trimmed.slice(0, eqIdx).trim()
-    let value = trimmed.slice(eqIdx + 1).trim()
-    if ((value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1)
-    }
-    if (!process.env[key]) {
-      process.env[key] = value
-    }
-  }
-}
-
-loadEnv()
+import { config } from './env.js'
 
 /**
  * Try to detect the WSL IP address (for Windows → WSL2 MySQL connections).
@@ -53,7 +25,7 @@ function detectWslIP() {
 }
 
 function getDbConfig() {
-  const host = process.env.DB_HOST || '127.0.0.1'
+  const host = config.db.host
 
   // If host is localhost/127.0.0.1 and we're on Windows, try WSL IP
   if ((host === '127.0.0.1' || host === 'localhost') && process.platform === 'win32') {
@@ -62,10 +34,10 @@ function getDbConfig() {
       console.log(`[db] Detected WSL IP: ${wslIP}`)
       return {
         host: wslIP,
-        port: parseInt(process.env.DB_PORT || '3306', 10),
-        user: process.env.DB_USER || 'root',
-        password: process.env.DB_PASSWORD || '',
-        database: process.env.DB_NAME || 'nax_nav',
+        port: config.db.port,
+        user: config.db.user,
+        password: config.db.password,
+        database: config.db.database,
         waitForConnections: true,
         connectionLimit: 10,
         charset: 'utf8mb4',
@@ -75,10 +47,10 @@ function getDbConfig() {
 
   return {
     host,
-    port: parseInt(process.env.DB_PORT || '3306', 10),
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
-    database: process.env.DB_NAME || 'nax_nav',
+    port: config.db.port,
+    user: config.db.user,
+    password: config.db.password,
+    database: config.db.database,
     waitForConnections: true,
     connectionLimit: 10,
     charset: 'utf8mb4',

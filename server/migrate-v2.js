@@ -5,40 +5,17 @@
 // ============================================================
 
 import mysql from 'mysql2/promise'
-import { readFileSync, existsSync } from 'fs'
 import { fileURLToPath } from 'url'
-import { dirname, resolve } from 'path'
+import { dirname } from 'path'
+import { config } from './env.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-// Load .env manually (same as db.js — no dotenv dependency)
-function loadEnv() {
-  const envPath = resolve(__dirname, '..', '.env')
-  if (!existsSync(envPath)) return
-  const content = readFileSync(envPath, 'utf-8')
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const eqIdx = trimmed.indexOf('=')
-    if (eqIdx === -1) continue
-    const key = trimmed.slice(0, eqIdx).trim()
-    let value = trimmed.slice(eqIdx + 1).trim()
-    if ((value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1)
-    }
-    if (!process.env[key]) {
-      process.env[key] = value
-    }
-  }
-}
-loadEnv()
-
 const pool = mysql.createPool({
-  host: process.env.DB_HOST || 'localhost',
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'nax_nav',
+  host: config.db.host,
+  user: config.db.user,
+  password: config.db.password,
+  database: config.db.database,
   waitForConnections: true,
   connectionLimit: 1,
 })

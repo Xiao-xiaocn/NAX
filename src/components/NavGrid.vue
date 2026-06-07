@@ -14,9 +14,12 @@ import LinkFormModal from './admin/LinkFormModal.vue'
 const { groupedFilteredLinks, isEmpty, query, isSearching } = inject('search')
 const auth = inject('auth', null)
 const { editMode } = useEditMode()
-const { navLinks, categories, customizationEnabled, deleteMyCategory, deleteMyLink, createMyCategory,
+const { navLinks, categories, loading: navDataLoading, customizationEnabled, deleteMyCategory, deleteMyLink, createMyCategory,
   updateMyCategory, createMyLink, updateMyLink } = useNavData()
 const { gridColsMobile, gridColsDesktop } = useGridColumns()
+
+// Is the initial nav data still loading? (no data yet + loading = first fetch)
+const isInitialLoading = computed(() => navDataLoading.value && navLinks.value.length === 0 && categories.value.length === 0)
 
 // Can user customize? Per-user override > global setting
 const canUserCustomize = computed(() => {
@@ -181,6 +184,26 @@ const addLinkCategory = ref(null)
       </h2>
     </div>
 
+    <!-- ═══ LOADING SKELETON (initial fetch, before any data arrives) ═══ -->
+    <template v-if="isInitialLoading && !isSearching">
+      <section v-for="skeleton in 3" :key="'sk-'+skeleton" class="space-y-4">
+        <!-- Skeleton category header -->
+        <div class="flex items-center gap-2.5 animate-pulse">
+          <div class="w-4 h-4 rounded" style="background-color: var(--bg-badge)"></div>
+          <div class="h-3.5 w-20 rounded" style="background-color: var(--bg-badge)"></div>
+        </div>
+        <!-- Skeleton grid -->
+        <div :class="['grid', gridColClass, 'gap-2 sm:gap-4 lg:gap-5']">
+          <div v-for="card in 4" :key="card" class="animate-pulse">
+            <div
+              class="h-24 sm:h-28 rounded-[var(--radius-lg)]"
+              style="background-color: var(--bg-card); border: 1px solid var(--border-card)"
+            ></div>
+          </div>
+        </div>
+      </section>
+    </template>
+
     <!-- ═══ CATEGORY GROUPS (always shown, even during search) ═══ -->
     <template v-if="groupedFilteredLinks.length > 0">
       <section
@@ -338,7 +361,7 @@ const addLinkCategory = ref(null)
       </div>
     </div>
 
-    <!-- Fallback: empty data -->
+    <!-- Fallback: empty data (only show after data has been loaded) -->
     <div
       v-if="groupedFilteredLinks.length === 0 && !isEmpty"
       class="flex flex-col items-center justify-center py-16 gap-4 animate-scale-in"

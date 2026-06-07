@@ -408,7 +408,11 @@ router.put('/users/:id/permissions', async (req, res) => {
     const params = []
     if (max_categories !== undefined) { updates.push('max_categories = ?'); params.push(Number(max_categories)) }
     if (max_links !== undefined) { updates.push('max_links = ?'); params.push(Number(max_links)) }
-    if (hide_default_nav !== undefined) { updates.push('hide_default_nav = ?'); params.push(hide_default_nav ? 1 : 0) }
+    if (hide_default_nav !== undefined) {
+      // Accept null (follow global), 1 (force allow), or 0 (force deny)
+      updates.push('hide_default_nav = ?')
+      params.push(hide_default_nav === null || hide_default_nav === undefined ? null : (hide_default_nav ? 1 : 0))
+    }
     if (can_customize !== undefined) {
       // Accept null, 0, or 1 — null means "follow global"
       updates.push('can_customize = ?')
@@ -556,6 +560,7 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
       leaderboard_visibility,
       registration_enabled,
       user_customization_enabled,
+      user_hide_default_nav_enabled,
       search_enabled,
       ai_autocomplete_enabled,
       ai_provider,
@@ -583,6 +588,10 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
 
     if (user_customization_enabled !== undefined) {
       updates.push(['user_customization_enabled', user_customization_enabled ? 'true' : 'false'])
+    }
+
+    if (user_hide_default_nav_enabled !== undefined) {
+      updates.push(['user_hide_default_nav_enabled', user_hide_default_nav_enabled ? 'true' : 'false'])
     }
 
     if (search_enabled !== undefined) {

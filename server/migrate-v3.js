@@ -9,35 +9,14 @@
 // ═══════════════════════════════════════════════════════════════
 
 import mysql from 'mysql2/promise'
-import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { config } from './env.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-// ── Load .env ──────────────────────────────────────────
-function loadEnv() {
-  const envPath = path.join(__dirname, '..', '.env')
-  if (!fs.existsSync(envPath)) {
-    console.error('[migrate-v3] 缺少 .env 文件')
-    process.exit(1)
-  }
-  const lines = fs.readFileSync(envPath, 'utf8').split('\n')
-  const env = {}
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const eq = trimmed.indexOf('=')
-    if (eq === -1) continue
-    env[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim()
-  }
-  return env
-}
-
-const env = loadEnv()
-
 // WSL2 auto-detect
-let host = env.DB_HOST || '127.0.0.1'
+let host = config.db.host
 if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
   try {
     const { execSync } = await import('child_process')
@@ -52,10 +31,10 @@ if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
 async function migrate() {
   const conn = await mysql.createConnection({
     host,
-    port: parseInt(env.DB_PORT || '3306', 10),
-    user: env.DB_USER || 'root',
-    password: env.DB_PASSWORD || '',
-    database: env.DB_NAME || 'nax_nav',
+    port: config.db.port,
+    user: config.db.user,
+    password: config.db.password,
+    database: config.db.database,
     multipleStatements: true,
   })
 

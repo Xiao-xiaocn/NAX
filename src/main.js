@@ -6,3 +6,5 @@ import './style.css'
 const app = createApp(App)
 app.use(router)
 app.mount('#app')
+// Clear bridge background — theme CSS has loaded by now
+document.documentElement.style.backgroundColor = ''

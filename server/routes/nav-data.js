@@ -52,24 +52,7 @@ async function revertCategoryIfNoPublicLinks(categoryId) {
 
 router.get('/data', optionalAuth, async (req, res) => {
   try {
-    // Fetch user preferences (hide_default_nav permission + hide_nav_pref toggle, can_customize) for authenticated users
-    if (req.user && !req.user.is_admin) {
-      try {
-        const [prefs] = await pool.query(
-          'SELECT hide_default_nav, hide_nav_pref, can_customize FROM users WHERE id = ?',
-          [req.user.id],
-        )
-        if (prefs.length > 0) {
-          // hide_default_nav = PERMISSION, hide_nav_pref = user PREFERENCE
-          const perm = !!prefs[0].hide_default_nav
-          const pref = prefs[0].hide_nav_pref
-          req.user.hide_default_nav = pref !== null ? !!pref : perm  // effective
-          req.user.can_customize = prefs[0].can_customize // null | 0 | 1
-        }
-      } catch { /* ignore — non-critical */ }
-    }
-
-    // Query global customization setting
+    // Query global settings first (needed for tristate permission resolution)
     let customizationEnabled = true
     let hideDefaultNavEnabled = true
     try {
@@ -84,6 +67,24 @@ router.get('/data', optionalAuth, async (req, res) => {
         }
       }
     } catch { /* ignore — keep defaults */ }
+
+    // Fetch user preferences (hide_default_nav permission + hide_nav_pref toggle, can_customize) for authenticated users
+    if (req.user && !req.user.is_admin) {
+      try {
+        const [prefs] = await pool.query(
+          'SELECT hide_default_nav, hide_nav_pref, can_customize FROM users WHERE id = ?',
+          [req.user.id],
+        )
+        if (prefs.length > 0) {
+          // hide_default_nav = PERMISSION (tristate: null/0/1), hide_nav_pref = user PREFERENCE
+          const hideRaw = prefs[0].hide_default_nav  // null | 0 | 1
+          const perm = hideRaw === 1 || (hideRaw !== 0 && hideDefaultNavEnabled)
+          const pref = prefs[0].hide_nav_pref
+          req.user.hide_default_nav = pref !== null ? !!pref : perm  // effective
+          req.user.can_customize = prefs[0].can_customize // null | 0 | 1
+        }
+      } catch { /* ignore — non-critical */ }
+    }
 
     let catWhere, linkWhere, catParams, linkParams
 
@@ -102,9 +103,9 @@ router.get('/data', optionalAuth, async (req, res) => {
       const hideDefault = req.user.hide_default_nav && hideDefaultNavEnabled
 
       if (hideDefault) {
-        // Own items (any review_status) + other users' APPROVED public items
-        catWhere = "(user_id = ? OR (is_public = 1 AND user_id IS NOT NULL AND review_status = 'approved'))"
-        linkWhere = '(l.user_id = ? OR (l.is_public = 1 AND l.user_id IS NOT NULL))'
+        // Only the user's own items — hide all system defaults and other users' content
+        catWhere = '(user_id = ? OR user_id IS NULL)'
+        linkWhere = 'l.user_id = ?'
         catParams = [req.user.id]
         linkParams = [req.user.id]
       } else {
@@ -1018,6 +1019,14 @@ router.post('/import', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: '数据格式错误：需要 { categories: [...], navLinks: [...] }' })
     }
 
+    // Helper: safely convert values to SQL-compatible NULL or value
+    const nullOr = (v) => v == null ? null : v
+    // Helper: convert ISO date string to MySQL datetime (null-safe)
+    const toDatetime = (v) => {
+      if (!v) return null
+      try { return new Date(v).toISOString().slice(0, 19).replace('T', ' ') } catch { return null }
+    }
+
     if (mode === 'replace') {
       // Delete in correct order (FK constraints)
       await pool.query('DELETE FROM nav_links')
@@ -1030,10 +1039,19 @@ router.post('/import', requireAdmin, async (req, res) => {
       const c = data.categories[i]
       const [r] = await pool.query(
         mode === 'replace'
-          ? 'INSERT INTO categories (id, label, icon, sort_order) VALUES (?, ?, ?, ?)'
-          : `INSERT INTO categories (id, label, icon, sort_order) VALUES (?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE label = VALUES(label), icon = VALUES(icon), sort_order = VALUES(sort_order)`,
-        [c.id, c.label, c.icon || 'Hash', c.sort_order ?? i],
+          ? `INSERT INTO categories (id, label, icon, sort_order, user_id, is_public, review_status, review_reason, reviewed_by, reviewed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          : `INSERT INTO categories (id, label, icon, sort_order, user_id, is_public, review_status, review_reason, reviewed_by, reviewed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE label = VALUES(label), icon = VALUES(icon), sort_order = VALUES(sort_order),
+             user_id = VALUES(user_id), is_public = VALUES(is_public),
+             review_status = VALUES(review_status), review_reason = VALUES(review_reason),
+             reviewed_by = VALUES(reviewed_by), reviewed_at = VALUES(reviewed_at)`,
+        [
+          c.id, c.label, c.icon || 'Hash', c.sort_order ?? i,
+          nullOr(c.user_id), c.is_public ?? 0, c.review_status || 'approved',
+          nullOr(c.review_reason), nullOr(c.reviewed_by), toDatetime(c.reviewed_at),
+        ],
       )
       if (r.affectedRows > 0) catCount++
     }
@@ -1044,14 +1062,22 @@ router.post('/import', requireAdmin, async (req, res) => {
       const tags = Array.isArray(link.tags) ? JSON.stringify(link.tags) : (link.tags || '[]')
       const [r] = await pool.query(
         mode === 'replace'
-          ? `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-          : `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ? `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, user_id, is_public, review_status, review_reason, reviewed_by, reviewed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          : `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, user_id, is_public, review_status, review_reason, reviewed_by, reviewed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE title = VALUES(title), description = VALUES(description),
              url = VALUES(url), icon = VALUES(icon), tags = VALUES(tags),
-             category_id = VALUES(category_id), sort_order = VALUES(sort_order)`,
-        [link.id, link.title, link.description || '', link.url, link.icon || 'Circle', tags, link.category_id, link.sort_order ?? 0],
+             category_id = VALUES(category_id), sort_order = VALUES(sort_order),
+             user_id = VALUES(user_id), is_public = VALUES(is_public),
+             review_status = VALUES(review_status), review_reason = VALUES(review_reason),
+             reviewed_by = VALUES(reviewed_by), reviewed_at = VALUES(reviewed_at)`,
+        [
+          link.id, link.title, link.description || '', link.url, link.icon || 'Circle', tags,
+          link.category_id, link.sort_order ?? 0,
+          nullOr(link.user_id), link.is_public ?? 0, link.review_status || 'pending',
+          nullOr(link.review_reason), nullOr(link.reviewed_by), toDatetime(link.reviewed_at),
+        ],
       )
       if (r.affectedRows > 0) linkCount++
     }

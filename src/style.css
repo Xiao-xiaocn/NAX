@@ -265,6 +265,14 @@
   transition-duration: 0s !important;
 }
 
+/* Disable ALL transitions during initial page load to prevent theme flash */
+[data-no-transition] *,
+[data-no-transition] *::before,
+[data-no-transition] *::after {
+  transition-duration: 0s !important;
+  animation-duration: 0s !important;
+}
+
 body {
   background-color: var(--bg-primary);
   color: var(--text-primary);

@@ -3,7 +3,7 @@ import { inject, ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   X, Settings, User, Palette, LogIn, LogOut, UserPlus,
   Monitor, Moon, Sparkles, Zap, Search, Check, EyeOff, Eye,
-  MousePointerClick, Clock, LayoutGrid, Bell, Shield, AlertTriangle, Ban,
+  MousePointerClick, Clock, LayoutGrid,
 } from '@lucide/vue'
 import { useSidebar } from '../composables/useSidebar'
 import { useNavData } from '../composables/useNavData'
@@ -257,116 +257,6 @@ function handleLoginClick(tab) {
                   <UserPlus :size="13" :stroke-width="2" />
                   注册
                 </button>
-              </div>
-            </div>
-          </section>
-
-          <!-- ═══ Review Notifications ═══ -->
-          <section v-if="isLoggedIn" class="space-y-3.5">
-            <div class="flex items-center gap-2">
-              <Bell :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-              <h4
-                class="text-[11px] font-bold uppercase tracking-wider"
-                :style="{ color: 'var(--text-muted)' }"
-              >
-                审核通知
-              </h4>
-            </div>
-
-            <!-- Links -->
-            <div
-              class="p-4 rounded-[var(--radius-md)] border space-y-2"
-              :style="{
-                backgroundColor: 'var(--bg-secondary)',
-                borderColor: 'var(--border-card)',
-              }"
-            >
-              <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">🔗 链接</span>
-              <div class="flex items-center gap-2 flex-wrap">
-                <!-- Approved -->
-                <span
-                  v-if="auth.linkReview.value.approved"
-                  class="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold"
-                  style="background-color: rgba(34,197,94,0.12); color: #22C55E"
-                >
-                  <Check :size="10" :stroke-width="2" />
-                  {{ auth.linkReview.value.approved }} 通过
-                </span>
-                <!-- Pending -->
-                <span
-                  v-if="auth.linkReview.value.pending"
-                  class="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold"
-                  style="background-color: rgba(245,158,11,0.12); color: #F59E0B"
-                >
-                  <Shield :size="10" :stroke-width="2" />
-                  {{ auth.linkReview.value.pending }} 审核中
-                </span>
-                <!-- Rejected -->
-                <span
-                  v-if="auth.linkReview.value.rejected"
-                  class="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold"
-                  style="background-color: rgba(239,68,68,0.12); color: #EF4444"
-                >
-                  <AlertTriangle :size="10" :stroke-width="2" />
-                  {{ auth.linkReview.value.rejected }} 打回
-                </span>
-                <!-- Banned -->
-                <span
-                  v-if="auth.linkReview.value.banned"
-                  class="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold"
-                  style="background-color: rgba(220,38,38,0.12); color: #DC2626"
-                >
-                  <Ban :size="10" :stroke-width="2" />
-                  {{ auth.linkReview.value.banned }} 封禁
-                </span>
-                <!-- Empty -->
-                <span
-                  v-if="!auth.linkReview.value.approved && !auth.linkReview.value.pending && !auth.linkReview.value.rejected && !auth.linkReview.value.banned"
-                  class="text-[10px]"
-                  :style="{ color: 'var(--text-muted)' }"
-                >暂无链接</span>
-              </div>
-
-              <!-- Categories -->
-              <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">📂 分类</span>
-              <div class="flex items-center gap-2 flex-wrap">
-                <span
-                  v-if="auth.categoryReview.value.approved"
-                  class="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold"
-                  style="background-color: rgba(34,197,94,0.12); color: #22C55E"
-                >
-                  <Check :size="10" :stroke-width="2" />
-                  {{ auth.categoryReview.value.approved }} 通过
-                </span>
-                <span
-                  v-if="auth.categoryReview.value.pending"
-                  class="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold"
-                  style="background-color: rgba(245,158,11,0.12); color: #F59E0B"
-                >
-                  <Shield :size="10" :stroke-width="2" />
-                  {{ auth.categoryReview.value.pending }} 审核中
-                </span>
-                <span
-                  v-if="auth.categoryReview.value.rejected"
-                  class="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold"
-                  style="background-color: rgba(239,68,68,0.12); color: #EF4444"
-                >
-                  <AlertTriangle :size="10" :stroke-width="2" />
-                  {{ auth.categoryReview.value.rejected }} 打回
-                </span>
-                <span
-                  v-if="auth.categoryReview.value.banned"
-                  class="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold"
-                  style="background-color: rgba(220,38,38,0.12); color: #DC2626"
-                >
-                  <Ban :size="10" :stroke-width="2" />
-                  {{ auth.categoryReview.value.banned }} 封禁
-                </span>
-                <span
-                  v-if="!auth.categoryReview.value.approved && !auth.categoryReview.value.pending && !auth.categoryReview.value.rejected && !auth.categoryReview.value.banned"
-                  class="text-[10px]"
-                  :style="{ color: 'var(--text-muted)' }"
-                >暂无分类</span>
               </div>
             </div>
           </section>

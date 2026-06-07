@@ -1,6 +1,10 @@
 <script setup>
-import { inject, ref, onMounted, onUnmounted } from 'vue'
+import { inject, ref, computed, onMounted, onUnmounted } from 'vue'
 import { Search, X, ExternalLink } from '@lucide/vue'
+
+const props = defineProps({
+  searchEnabled: { type: Boolean, default: true },
+})
 
 const {
   query, isFocused, setQuery, clearSearch,
@@ -8,6 +12,9 @@ const {
 } = inject('search')
 
 const inputRef = ref(null)
+
+// External search gated by site setting (关闭 = local filtering only, no third-party redirect)
+const externalSearchEnabled = computed(() => props.searchEnabled !== false)
 
 function handleInput(e) {
   setQuery(e.target.value)
@@ -23,8 +30,8 @@ function handleKeydown(e) {
     handleClear()
     inputRef.value?.blur()
   }
-  // Enter → external search in new tab
-  if (e.key === 'Enter' && query.value.trim()) {
+  // Enter → external search in new tab (only when site setting allows)
+  if (e.key === 'Enter' && query.value.trim() && externalSearchEnabled.value) {
     e.preventDefault()
     searchExternally(query.value)
   }
@@ -76,8 +83,8 @@ defineExpose({ inputRef })
       type="text"
       :value="query"
       role="searchbox"
-      aria-label="搜索导航链接，回车使用第三方搜索"
-      placeholder="搜索资源...  Ctrl+K 聚焦  回车搜索"
+      :aria-label="externalSearchEnabled ? '搜索导航链接，回车使用第三方搜索' : '搜索本地导航链接'"
+      :placeholder="externalSearchEnabled ? '搜索资源...  Ctrl+K 聚焦  回车搜索' : '搜索本地资源...  Ctrl+K 聚焦'"
       class="w-full pl-9 pr-10 sm:pr-20 py-2.5 bg-transparent border-none outline-none text-sm font-medium transition-all duration-300 placeholder:text-[var(--text-placeholder)]"
       :style="{
         color: 'var(--text-primary)',
@@ -101,9 +108,9 @@ defineExpose({ inputRef })
         <X :size="13" :stroke-width="2" />
       </button>
 
-      <!-- Enter → search hint badge -->
+      <!-- Enter → search hint badge (only when external search enabled) -->
       <span
-        v-if="query.length > 0"
+        v-if="query.length > 0 && externalSearchEnabled"
         class="hidden sm:flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono font-bold rounded select-none shrink-0"
         :style="{
           backgroundColor: 'var(--bg-badge)',
