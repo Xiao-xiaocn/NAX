@@ -394,7 +394,7 @@ onUnmounted(() => {
   >
     <!-- Edit overlay (edit mode, always visible when user owns link) -->
     <div
-      v-if="editMode && isOwner"
+      v-if="editMode && (isOwner || isOwnerReactive)"
       class="absolute top-2 right-2 flex items-center gap-0.5 z-10"
     >
       <button

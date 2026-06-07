@@ -635,10 +635,23 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
       updates.push(['favicon_priority', JSON.stringify(favicon_priority)])
     }
 
-    // Site branding
-    if (site_name !== undefined) updates.push(['site_name', String(site_name).slice(0, 100)])
-    if (site_tagline !== undefined) updates.push(['site_tagline', String(site_tagline).slice(0, 200)])
-    if (site_icon !== undefined) updates.push(['site_icon', String(site_icon).slice(0, 500)])
+    // Site branding — empty values delete the row so .env defaults take effect
+    const brandingFields = [
+      { key: 'site_name', value: site_name, maxLen: 100 },
+      { key: 'site_tagline', value: site_tagline, maxLen: 200 },
+      { key: 'site_icon', value: site_icon, maxLen: 500 },
+    ]
+    for (const { key, value, maxLen } of brandingFields) {
+      if (value !== undefined) {
+        const trimmed = String(value).trim()
+        if (trimmed === '') {
+          // Delete row so .env / code defaults kick in
+          await pool.query('DELETE FROM settings WHERE setting_key = ?', [key])
+        } else {
+          updates.push([key, trimmed.slice(0, maxLen)])
+        }
+      }
+    }
 
     // Default theme
     if (default_theme !== undefined) {

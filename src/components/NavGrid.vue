@@ -145,10 +145,14 @@ async function handleDeleteLink(link) {
 
 // ── Ownership helpers ──
 const currentUserId = auth?.currentUserId?.value || null
+const isSuperAdmin = auth?.isSuperAdmin?.value || false
 
 function isCategoryOwner(cat) {
   if (!currentUserId) return false
-  return cat.user_id == currentUserId
+  if (cat.user_id == currentUserId) return true
+  // Super admin can manage system default categories
+  if (cat.user_id === null && isSuperAdmin) return true
+  return false
 }
 
 function isLinkOwner(link) {

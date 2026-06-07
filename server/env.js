@@ -85,6 +85,13 @@ export const config = {
     pass: process.env.SMTP_PASS || '',
     from: process.env.SMTP_FROM || '',
   },
+
+  /** 站点品牌默认值（来自 .env，运行时可通过管理后台覆盖） */
+  branding: {
+    siteName: process.env.VITE_SITE_NAME || '极客全栈导航站',
+    siteTagline: process.env.VITE_SITE_TAGLINE || '开发者高效资源索引',
+    defaultTheme: process.env.VITE_DEFAULT_THEME || 'apple',
+  },
 }
 
 // ── 快速访问（兼容旧代码）─────────────────────

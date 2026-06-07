@@ -19,7 +19,7 @@ const showAdminLink = computed(() => auth?.isAdmin?.value || false)
 const isLoggedIn = computed(() => auth?.isLoggedIn?.value || false)
 
 // Site name from settings, fallback to theme labels
-const displayName = computed(() => siteSettings?.siteName?.value || 'Design Spectrum')
+const displayName = computed(() => siteSettings?.siteName?.value || import.meta.env.VITE_SITE_NAME || '极客全栈导航站')
 const searchEnabled = computed(() => siteSettings?.searchEnabled?.value !== false)
 
 // Can user customize? Per-user override > global setting

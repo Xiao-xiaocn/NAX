@@ -3,11 +3,7 @@ import pool from '../db.js'
 
 const router = Router()
 
-// In-memory cache: domain → the last known working URL (for quick redirect)
-const cache = new Map()
-const CACHE_TTL = 24 * 60 * 60 * 1000 // 24 hours
-
-// Favicon sources registry
+// Favicon sources registry — ordered list of URL builders
 const SOURCES = {
   direct: {
     url: (domain) => `https://${domain}/favicon.ico`,
@@ -23,7 +19,7 @@ const SOURCES = {
   },
 }
 
-// Cached priority from DB
+// Cached priority from DB (1 min TTL)
 let cachedPriority = null
 let priorityCacheTs = 0
 
@@ -45,32 +41,7 @@ async function getFaviconPriority() {
   return ['google', 'direct', 'favicon-im']
 }
 
-/**
- * Quickly check if a URL is reachable via HEAD request (3s timeout).
- * Returns true if the server responds 2xx with an image content-type.
- */
-async function checkReachable(url) {
-  try {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 3000)
-
-    const resp = await fetch(url, {
-      method: 'HEAD',
-      signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NAX-Favicon/1.0)' },
-      redirect: 'follow',
-    })
-    clearTimeout(timeout)
-
-    if (!resp.ok) return false
-    const ct = resp.headers.get('content-type') || ''
-    return ct.startsWith('image/') || ct.includes('icon')
-  } catch {
-    return false
-  }
-}
-
-// Validate domain
+// Validate domain — reject IPs, localhost, internal TLDs, port injection, slashes
 function validateDomain(domain) {
   if (/^(\d{1,3}\.){3}\d{1,3}$/.test(domain)) return false
   if (/^\[?[0-9a-f:]+\]?$/i.test(domain)) return false
@@ -85,9 +56,9 @@ function validateDomain(domain) {
 /**
  * GET /api/favicon/:domain
  *
- * Returns a 302 redirect to the best favicon URL for the given domain.
+ * Returns a 302 redirect to the highest-priority favicon source URL.
  * The browser fetches the image directly — no bandwidth consumed by our server.
- * URLs are cached per-domain for 24h after a successful HEAD validation.
+ * Uses Cache-Control to let the browser cache the redirect for 24 hours.
  */
 router.get('/:domain', async (req, res) => {
   const domain = req.params.domain?.trim()
@@ -98,56 +69,16 @@ router.get('/:domain', async (req, res) => {
     return res.status(400).json({ error: 'Invalid domain' })
   }
 
-  // Check cache for a known-working URL
-  const cached = cache.get(domain)
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
-    res.set('X-Cache', 'HIT')
-    res.set('X-Source', cached.label)
-    return res.redirect(302, cached.url)
-  }
-
-  // Build source list in configured priority order
   const priority = await getFaviconPriority()
-  const sources = priority
-    .map((id) => SOURCES[id])
-    .filter(Boolean)
-    .map((src) => ({ ...src, url: src.url(domain) }))
+  const source = priority[0]
+  const url = SOURCES[source]?.url(domain)
 
-  // First priority URL — return immediately, validate in background
-  const first = sources[0]
+  if (!url) {
+    return res.status(500).json({ error: 'Unknown favicon source' })
+  }
 
-  // Fire-and-forget: try to find the best working URL for future cache
-  findAndCache(domain, sources)
-
-  // Redirect to highest-priority URL immediately (no wait)
-  res.set('X-Cache', 'MISS')
-  res.set('X-Source', first.label)
-  return res.redirect(302, first.url)
+  res.set('Cache-Control', 'public, max-age=86400')
+  res.redirect(302, url)
 })
-
-/**
- * Try sources in order, cache the first one that responds.
- */
-async function findAndCache(domain, sources) {
-  for (const src of sources) {
-    const ok = await checkReachable(src.url)
-    if (ok) {
-      cache.set(domain, { url: src.url, label: src.label, timestamp: Date.now() })
-      return
-    }
-  }
-  // All failed — cache the first URL anyway so we don't re-check for 1h
-  cache.set(domain, { url: sources[0].url, label: sources[0].label, timestamp: Date.now() - CACHE_TTL + 3600_000 })
-}
-
-// Periodically clean expired cache entries
-setInterval(() => {
-  const now = Date.now()
-  for (const [key, val] of cache) {
-    if (now - val.timestamp >= CACHE_TTL) {
-      cache.delete(key)
-    }
-  }
-}, 60 * 60 * 1000)
 
 export default router

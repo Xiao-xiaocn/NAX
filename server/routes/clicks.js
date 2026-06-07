@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import pool from '../db.js'
 import { optionalAuth, requireAuth } from '../middleware/auth.js'
+import { config } from '../env.js'
 
 const router = Router()
 
@@ -116,8 +117,8 @@ router.get('/settings/public', async (_req, res) => {
       ai_autocomplete_enabled: settings.ai_autocomplete_enabled === 'true',
       ai_provider: settings.ai_provider || 'deepseek',
       ai_model: settings.ai_model || '',
-      site_name: settings.site_name || '',
-      site_tagline: settings.site_tagline || '',
+      site_name: settings.site_name || config.branding.siteName,
+      site_tagline: settings.site_tagline || config.branding.siteTagline,
       site_icon: settings.site_icon || '',
       default_theme: settings.default_theme || 'apple',
     })

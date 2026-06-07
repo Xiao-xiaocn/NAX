@@ -99,6 +99,8 @@ const allowedEmailDomains = ref('')
 const userCustomizationEnabled = ref(true)
 const userHideDefaultNavEnabled = ref(true)
 const searchEnabled = ref(true)
+const ENV_SITE_NAME = import.meta.env.VITE_SITE_NAME || '极客全栈导航站'
+const ENV_SITE_TAGLINE = import.meta.env.VITE_SITE_TAGLINE || '开发者高效资源索引'
 const siteName = ref('')
 const siteTagline = ref('')
 const siteIcon = ref('')
@@ -1001,15 +1003,17 @@ onMounted(fetchAll)
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="space-y-1.5">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">站点名称</label>
-              <input v-model="siteName" type="text" placeholder="极客全栈导航站"
+              <input v-model="siteName" type="text" :placeholder="ENV_SITE_NAME"
                 class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                 :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+              <p v-if="!siteName" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">留空使用 .env 默认值：{{ ENV_SITE_NAME }}</p>
             </div>
             <div class="space-y-1.5">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">标签 (Tagline)</label>
-              <input v-model="siteTagline" type="text" placeholder="开发者高效资源索引"
+              <input v-model="siteTagline" type="text" :placeholder="ENV_SITE_TAGLINE"
                 class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                 :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+              <p v-if="!siteTagline" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">留空使用 .env 默认值：{{ ENV_SITE_TAGLINE }}</p>
             </div>
             <div class="space-y-1.5 sm:col-span-2">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">站点图标 (Favicon URL)</label>

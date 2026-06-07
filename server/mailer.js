@@ -62,7 +62,7 @@ async function getTransporter() {
   const pass = dbConfig.smtp_pass || config.smtp.pass
   const from = dbConfig.smtp_from || config.smtp.from || user || 'noreply@nax-nav.local'
 
-  const siteName = dbConfig.site_name || 'NAX'
+  const siteName = dbConfig.site_name || config.branding.siteName
 
   // Return cached transporter if config hasn't changed
   if (transporter) return { transporter, from, siteName }

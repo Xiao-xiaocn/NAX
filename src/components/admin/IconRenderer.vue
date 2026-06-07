@@ -49,8 +49,8 @@ const faviconSources = computed(() => {
     const host = u.hostname
     return [
       `/api/favicon/${host}`,
-      `https://favicon.im/${host}`,
       `${u.origin}/favicon.ico`,
+      `https://favicon.im/${host}`,
     ]
   } catch {
     return []

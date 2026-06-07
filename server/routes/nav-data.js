@@ -597,7 +597,7 @@ router.put('/my/categories/:id', requireAuth, checkCustomization, async (req, re
     if (own.length === 0) {
       return res.status(404).json({ error: '分类不存在' })
     }
-    if (own[0].user_id !== req.user.id) {
+    if (own[0].user_id !== req.user.id && !(own[0].user_id === null && req.user.is_super_admin)) {
       return res.status(403).json({ error: '无权编辑此分类' })
     }
     // Banned categories cannot be modified
@@ -652,21 +652,32 @@ router.delete('/my/categories/:id', requireAuth, checkCustomization, async (req,
   try {
     const { id } = req.params
 
+    // Check ownership (super admins can delete system categories)
+    const [own] = await pool.query('SELECT user_id FROM categories WHERE id = ?', [id])
+    if (own.length === 0) {
+      return res.status(404).json({ error: '分类不存在' })
+    }
+    if (own[0].user_id !== req.user.id && !(own[0].user_id === null && req.user.is_super_admin)) {
+      return res.status(403).json({ error: '无权删除此分类' })
+    }
+
+    const isSystemCategory = own[0].user_id === null
+
     // Check for existing links (skip if force=true, CASCADE will clean up)
     if (req.query.force !== 'true') {
-      const [links] = await pool.query(
-        'SELECT COUNT(*) AS count FROM nav_links WHERE category_id = ? AND user_id = ?',
-        [id, req.user.id],
-      )
+      const linkQuery = isSystemCategory
+        ? 'SELECT COUNT(*) AS count FROM nav_links WHERE category_id = ?'
+        : 'SELECT COUNT(*) AS count FROM nav_links WHERE category_id = ? AND user_id = ?'
+      const linkParams = isSystemCategory ? [id] : [id, req.user.id]
+      const [links] = await pool.query(linkQuery, linkParams)
       if (links[0]?.count > 0) {
         return res.status(400).json({ error: '该分类下有链接，请先删除或移动' })
       }
     }
 
-    const [result] = await pool.query(
-      'DELETE FROM categories WHERE id = ? AND user_id = ?',
-      [id, req.user.id],
-    )
+    const [result] = isSystemCategory
+      ? await pool.query('DELETE FROM categories WHERE id = ?', [id])
+      : await pool.query('DELETE FROM categories WHERE id = ? AND user_id = ?', [id, req.user.id])
     if (result.affectedRows === 0) {
       return res.status(404).json({ error: '分类不存在或无权操作' })
     }
@@ -824,8 +835,8 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
     if (own.length === 0) {
       return res.status(404).json({ error: '链接不存在' })
     }
-    if (own[0].user_id !== req.user.id) {
-      // Non-owners cannot edit links
+    if (own[0].user_id !== req.user.id && !(own[0].user_id === null && req.user.is_super_admin)) {
+      // Non-owners cannot edit links (super admins can edit system links)
       return res.status(403).json({ error: '无权编辑此链接' })
     }
     if (own[0].review_status === 'banned') {
@@ -955,8 +966,8 @@ router.delete('/my/links/:id', requireAuth, checkCustomization, async (req, res)
       return res.status(404).json({ error: '链接不存在' })
     }
 
-    // Non-owners cannot delete links
-    if (own[0].user_id !== req.user.id) {
+    // Non-owners cannot delete links (super admins can delete system links)
+    if (own[0].user_id !== req.user.id && !(own[0].user_id === null && req.user.is_super_admin)) {
       return res.status(403).json({ error: '无权删除此链接' })
     }
 
@@ -965,13 +976,13 @@ router.delete('/my/links/:id', requireAuth, checkCustomization, async (req, res)
       return res.status(403).json({ error: '该链接已被管理员封禁，无法删除' })
     }
 
+    const isSystemLink = own[0].user_id === null
     const wasPublic = !!own[0].is_public
     const linkCategoryId = own[0].category_id
 
-    const [result] = await pool.query(
-      'DELETE FROM nav_links WHERE id = ? AND user_id = ?',
-      [id, req.user.id],
-    )
+    const [result] = isSystemLink
+      ? await pool.query('DELETE FROM nav_links WHERE id = ?', [id])
+      : await pool.query('DELETE FROM nav_links WHERE id = ? AND user_id = ?', [id, req.user.id])
     if (result.affectedRows === 0) {
       return res.status(404).json({ error: '链接不存在或无权操作' })
     }

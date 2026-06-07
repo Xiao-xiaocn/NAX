@@ -1,7 +1,8 @@
 import { ref } from 'vue'
 
-const DEFAULT_SITE_NAME = '极客全栈导航站'
-const DEFAULT_TAGLINE = '开发者高效资源索引'
+// .env build-time defaults — single source of truth for fallback values
+const ENV_SITE_NAME = import.meta.env.VITE_SITE_NAME || '极客全栈导航站'
+const ENV_SITE_TAGLINE = import.meta.env.VITE_SITE_TAGLINE || '开发者高效资源索引'
 
 // Restore cached branding to prevent flash (API response updates afterwards)
 function getCached(key, fallback) {
@@ -10,8 +11,8 @@ function getCached(key, fallback) {
 
 // Module-level reactive state (shared across components)
 // Initialized from localStorage cache to prevent flash on page load
-const siteName = ref(getCached('nax-site-name', import.meta.env.VITE_SITE_NAME || DEFAULT_SITE_NAME))
-const siteTagline = ref(getCached('nax-site-tagline', import.meta.env.VITE_SITE_TAGLINE || DEFAULT_TAGLINE))
+const siteName = ref(getCached('nax-site-name', ENV_SITE_NAME))
+const siteTagline = ref(getCached('nax-site-tagline', ENV_SITE_TAGLINE))
 const siteIcon = ref('')
 const defaultTheme = ref('apple')
 const searchEnabled = ref(true)
@@ -28,8 +29,8 @@ async function fetchSiteSettings() {
     const res = await fetch('/api/clicks/settings/public')
     if (!res.ok) return
     const data = await res.json()
-    siteName.value = data.site_name || DEFAULT_SITE_NAME
-    siteTagline.value = data.site_tagline || DEFAULT_TAGLINE
+    siteName.value = data.site_name || ENV_SITE_NAME
+    siteTagline.value = data.site_tagline || ENV_SITE_TAGLINE
     siteIcon.value = data.site_icon || ''
     defaultTheme.value = data.default_theme || 'apple'
     searchEnabled.value = data.search_enabled !== false
@@ -42,8 +43,8 @@ async function fetchSiteSettings() {
     localStorage.setItem('nax-site-name', siteName.value)
   } catch {
     // Keep defaults on error
-    siteName.value = DEFAULT_SITE_NAME
-    siteTagline.value = DEFAULT_TAGLINE
+    siteName.value = ENV_SITE_NAME
+    siteTagline.value = ENV_SITE_TAGLINE
   }
 }
 
@@ -52,16 +53,16 @@ async function fetchSiteSettings() {
  */
 function applyBranding() {
   // Title = tagline only (site name shown in StatusBar, not in tab title)
-  const title = siteTagline.value || siteName.value || DEFAULT_TAGLINE
+  const title = siteTagline.value || siteName.value || ENV_SITE_TAGLINE
   document.title = title
   // Keep caches in sync
   localStorage.setItem('nax-site-tagline', title)
-  localStorage.setItem('nax-site-name', siteName.value || DEFAULT_SITE_NAME)
+  localStorage.setItem('nax-site-name', siteName.value || ENV_SITE_NAME)
 
   // Meta description
   const metaDesc = document.querySelector('meta[name="description"]')
   if (metaDesc) {
-    const desc = `${siteName.value || DEFAULT_SITE_NAME} — ${title}`
+    const desc = `${siteName.value || ENV_SITE_NAME} — ${title}`
     metaDesc.setAttribute('content', desc)
   }
 
