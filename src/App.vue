@@ -9,10 +9,12 @@ import { useClicks } from './composables/useClicks'
 import { useNavData } from './composables/useNavData'
 import { useEditMode } from './composables/useEditMode'
 import { useSiteSettings } from './composables/useSiteSettings'
+import { useConfirm } from './composables/useConfirm'
 import StatusBar from './components/StatusBar.vue'
 import LoginForm from './components/LoginForm.vue'
 import LeftSidebar from './components/LeftSidebar.vue'
 import RightSidebar from './components/RightSidebar.vue'
+import ConfirmModal from './components/ConfirmModal.vue'
 
 const route = useRoute()
 const isAdminPage = computed(() => route.path === '/admin')
@@ -26,8 +28,9 @@ const sidebar = useSidebar()
 const clicks = useClicks()
 const { editMode } = useEditMode()
 const siteSettings = useSiteSettings()
+const confirmCtx = useConfirm()
 
-// Provide theme, search, auth, sidebar, clicks, nav data, site settings, and edit mode
+// Provide theme, search, auth, sidebar, clicks, nav data, site settings, edit mode, and confirm
 provide('theme', theme)
 provide('search', search)
 provide('auth', auth)
@@ -36,6 +39,7 @@ provide('clicks', clicks)
 provide('navLinks', { navLinks, categories })
 provide('editMode', editMode)
 provide('siteSettings', siteSettings)
+provide('confirm', { confirm: confirmCtx.confirm, alert: confirmCtx.alert })
 
 // On mount: check init status first, then everything else
 onMounted(async () => {
@@ -98,5 +102,21 @@ onMounted(async () => {
 
     <!-- Login modal (via Teleport) -->
     <LoginForm />
+
+    <!-- Confirm modal (replaces native confirm/alert) -->
+    <ConfirmModal
+      :visible="confirmCtx.visible.value"
+      :title="confirmCtx.title.value"
+      :message="confirmCtx.message.value"
+      :type="confirmCtx.type.value"
+      :confirm-text="confirmCtx.confirmText.value"
+      :cancel-text="confirmCtx.cancelText.value"
+      :show-cancel="confirmCtx.showCancel.value"
+      :loading="confirmCtx.loading.value"
+      :require-input="confirmCtx.requireInput.value"
+      @confirm="confirmCtx.onConfirm()"
+      @cancel="confirmCtx.onCancel()"
+      @close="confirmCtx.onClose()"
+    />
   </div>
 </template>

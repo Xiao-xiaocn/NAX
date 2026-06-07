@@ -334,16 +334,18 @@ router.delete('/categories/:id', requireAdmin, async (req, res) => {
       return res.status(403).json({ error: '系统默认分类只能由超级管理员删除' })
     }
 
-    // Check for existing links
-    const [links] = await pool.query(
-      'SELECT COUNT(*) AS count FROM nav_links WHERE category_id = ?',
-      [id],
-    )
-    if (links[0]?.count > 0) {
-      return res.status(400).json({
-        error: `该分类下有 ${links[0].count} 个链接，请先删除或移动链接`,
-        linkCount: links[0].count,
-      })
+    // Check for existing links (skip if force=true, CASCADE will clean up)
+    if (req.query.force !== 'true') {
+      const [links] = await pool.query(
+        'SELECT COUNT(*) AS count FROM nav_links WHERE category_id = ?',
+        [id],
+      )
+      if (links[0]?.count > 0) {
+        return res.status(400).json({
+          error: `该分类下有 ${links[0].count} 个链接，请先删除或移动链接`,
+          linkCount: links[0].count,
+        })
+      }
     }
 
     const [result] = await pool.query('DELETE FROM categories WHERE id = ?', [id])
@@ -650,12 +652,15 @@ router.delete('/my/categories/:id', requireAuth, checkCustomization, async (req,
   try {
     const { id } = req.params
 
-    const [links] = await pool.query(
-      'SELECT COUNT(*) AS count FROM nav_links WHERE category_id = ? AND user_id = ?',
-      [id, req.user.id],
-    )
-    if (links[0]?.count > 0) {
-      return res.status(400).json({ error: '该分类下有链接，请先删除或移动' })
+    // Check for existing links (skip if force=true, CASCADE will clean up)
+    if (req.query.force !== 'true') {
+      const [links] = await pool.query(
+        'SELECT COUNT(*) AS count FROM nav_links WHERE category_id = ? AND user_id = ?',
+        [id, req.user.id],
+      )
+      if (links[0]?.count > 0) {
+        return res.status(400).json({ error: '该分类下有链接，请先删除或移动' })
+      }
     }
 
     const [result] = await pool.query(

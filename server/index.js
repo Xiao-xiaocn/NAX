@@ -67,7 +67,7 @@ app.listen(PORT, HOST, () => {
   console.log('  ╔══════════════════════════════════════════╗')
   console.log('  ║  ⚡ NAX API Server                       ║')
   console.log(`  ║  http://${HOST}:${PORT}                      ║`)
-  console.log('  ║  MySQL → nax_nav                         ║')
+  console.log(`  ║  MySQL → ${config.db.database.padEnd(33)}║`)
   console.log('  ╚══════════════════════════════════════════╝')
   console.log('')
 })

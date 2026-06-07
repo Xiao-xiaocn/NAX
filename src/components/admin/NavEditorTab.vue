@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick, inject } from 'vue'
 import {
   Plus, Edit3, Trash2, GripVertical, MousePointerClick,
   AlertTriangle, RefreshCw, ChevronRight,
@@ -8,6 +8,7 @@ import {
 import { useNavData } from '../../composables/useNavData'
 import { useSortable } from '../../composables/useSortable'
 import { useAuth } from '../../composables/useAuth'
+const { confirm, alert } = inject('confirm', {})
 import CategoryFormModal from './CategoryFormModal.vue'
 import LinkFormModal from './LinkFormModal.vue'
 import JsonImportExport from './JsonImportExport.vue'
@@ -173,9 +174,21 @@ async function handleCategorySaved({ id, label, icon, is_public, isEdit }) {
 }
 
 async function handleDeleteCategory(cat) {
-  if (!confirm(`确认删除分类 "${cat.label}"？\n\n该分类下的所有链接也会被删除。`)) return
+  const linkCount = (linksByCategory.value[cat.id] || []).length
+
+  if (linkCount > 0) {
+    const ok = await confirm(
+      `确定要删除分类 "${cat.label}" 吗？\n该分类下有 ${linkCount} 个链接，删除分类后这些链接将一并被删除。`,
+      { title: '删除分类', type: 'danger', confirmText: '确认删除', requireInput: '确认删除' }
+    )
+    if (!ok) return
+  } else {
+    const ok = await confirm(`确认删除分类 "${cat.label}"？`, { title: '删除分类', type: 'danger' })
+    if (!ok) return
+  }
+
   try {
-    await deleteCategory(cat.id)
+    await deleteCategory(cat.id, { force: linkCount > 0 })
     if (selectedCategoryId.value === cat.id) {
       selectedCategoryId.value = categories.value[0]?.id || ''
     }
@@ -216,7 +229,8 @@ async function handleLinkSaved(data) {
 }
 
 async function handleDeleteLink(link) {
-  if (!confirm(`确认删除链接 "${link.title}"？`)) return
+  const ok = await confirm(`确认删除链接 "${link.title}"？`, { title: '删除链接', type: 'danger' })
+  if (!ok) return
   try {
     await deleteLink(link.id)
     showToast('链接已删除')
@@ -647,6 +661,7 @@ function openClickDetail(link) {
       :link="editingLink"
       :links="navLinks"
       :categories="categories"
+      :default-category-id="selectedCategoryId"
       @close="showLinkForm = false"
       @saved="handleLinkSaved"
     />

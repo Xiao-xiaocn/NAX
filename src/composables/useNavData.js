@@ -105,8 +105,9 @@ async function updateCategory(id, updates) {
   return null
 }
 
-async function deleteCategory(id) {
-  await apiFetch(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE' })
+async function deleteCategory(id, { force } = {}) {
+  const qs = force ? '?force=true' : ''
+  await apiFetch(`/categories/${encodeURIComponent(id)}${qs}`, { method: 'DELETE' })
   await fetchNavData()
   return null
 }
@@ -165,8 +166,9 @@ async function updateMyCategory(id, updates) {
   return null
 }
 
-async function deleteMyCategory(id) {
-  await apiFetch(`/my/categories/${encodeURIComponent(id)}`, { method: 'DELETE' })
+async function deleteMyCategory(id, { force } = {}) {
+  const qs = force ? '?force=true' : ''
+  await apiFetch(`/my/categories/${encodeURIComponent(id)}${qs}`, { method: 'DELETE' })
   await fetchNavData()
   return null
 }

@@ -52,7 +52,18 @@ async function main() {
   })
 
   console.log('✓ Connected to MySQL')
-  console.log('Initializing nax_nav database...')
+
+  const dbName = config.db.database
+  console.log(`Creating database \`${dbName}\` (if not exists)...`)
+
+  // 动态创建数据库（名称来自 .env 或环境变量）
+  await conn.query(
+    `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+  )
+  console.log(`✓ Database \`${dbName}\` ready`)
+
+  // 选择数据库并建表
+  await conn.query(`USE \`${dbName}\``)
 
   const schemaPath = resolve(__dirname, 'schema.sql')
   const schema = readFileSync(schemaPath, 'utf-8')
@@ -61,11 +72,11 @@ async function main() {
   console.log('✓ Database schema created successfully')
 
   // Verify tables
-  const [tables] = await conn.query('SHOW TABLES FROM nax_nav')
+  const [tables] = await conn.query(`SHOW TABLES FROM \`${dbName}\``)
   console.log('Tables created:')
   for (const row of tables) {
-    const name = row[`Tables_in_nax_nav`]
-    const [count] = await conn.query(`SELECT COUNT(*) AS c FROM nax_nav.\`${name}\``)
+    const name = row[`Tables_in_${dbName}`]
+    const [count] = await conn.query(`SELECT COUNT(*) AS c FROM \`${dbName}\`.\`${name}\``)
     console.log(`  • ${name} (${count[0].c} rows)`)
   }
 

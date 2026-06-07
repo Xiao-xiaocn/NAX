@@ -24,6 +24,46 @@ function generateCode() {
   return String(Math.floor(100000 + Math.random() * 900000))
 }
 
+/**
+ * 检查邮箱是否在允许的域名白名单中。
+ * 白名单为空时表示允许所有域名。
+ * @returns {{ allowed: boolean, message?: string }}
+ */
+async function checkEmailDomain(email) {
+  try {
+    const [rows] = await pool.query(
+      "SELECT setting_value FROM settings WHERE setting_key = 'allowed_email_domains'"
+    )
+    if (rows.length === 0 || !rows[0].setting_value || !rows[0].setting_value.trim()) {
+      return { allowed: true }  // 未配置 → 允许所有
+    }
+
+    const raw = rows[0].setting_value.trim()
+    // 逗号 / 中文逗号 / 空格 分割
+    const domains = raw
+      .split(/[,，\s]+/)
+      .map(d => d.trim().toLowerCase())
+      .filter(Boolean)
+
+    if (domains.length === 0) return { allowed: true }
+
+    const emailDomain = email.split('@')[1]?.toLowerCase()
+    if (!emailDomain) return { allowed: false, message: '邮箱格式不正确' }
+
+    if (domains.includes(emailDomain)) {
+      return { allowed: true }
+    }
+
+    return {
+      allowed: false,
+      message: `仅允许以下邮箱后缀注册：${domains.join('、')}`,
+    }
+  } catch {
+    // 查询失败时放行，避免因配置错误阻止所有注册
+    return { allowed: true }
+  }
+}
+
 // ── GET /api/auth/init-status ──────────────────────
 
 router.get('/init-status', async (_req, res) => {
@@ -77,6 +117,15 @@ router.post('/register', async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(umail)) {
       return res.status(400).json({ error: '邮箱格式不正确' })
     }
+
+    // Check allowed email domains (skip for first user — initial setup)
+    if (!isFirstUser) {
+      const domainCheckReg = await checkEmailDomain(umail)
+      if (!domainCheckReg.allowed) {
+        return res.status(400).json({ error: domainCheckReg.message })
+      }
+    }
+
     if (password.length < 6 || password.length > 64) {
       return res.status(400).json({ error: '密码长度需在6-64位之间' })
     }
@@ -227,6 +276,12 @@ router.post('/send-code', async (req, res) => {
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(umail)) {
       return res.status(400).json({ error: '邮箱格式不正确' })
+    }
+
+    // Check allowed email domains
+    const domainCheck = await checkEmailDomain(umail)
+    if (!domainCheck.allowed) {
+      return res.status(400).json({ error: domainCheck.message })
     }
 
     // Check if already registered

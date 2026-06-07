@@ -1,14 +1,16 @@
 -- ============================================================
--- NAX 极客全栈导航站 — MySQL 数据库结构
--- 运行方式: mysql -u root -p < server/schema.sql
--- 增量迁移: node server/migrate-v2.js
+-- NAX 极客全栈导航站 — MySQL 数据库建表语句
+-- ────────────────────────────────────────────────────────────
+-- 此文件仅包含表结构，不含 CREATE DATABASE / USE 语句。
+-- 数据库名称由 init-db.js 根据 .env 中的 DB_NAME 动态创建。
+--
+-- 手动导入方式（数据库需已存在）:
+--   mysql -u 用户名 -p 数据库名 < server/schema.sql
+-- ────────────────────────────────────────────────────────────
+-- 一键初始化（推荐）:
+--   npm run db:init
+--   或先配置 .env 后运行部署脚本
 -- ============================================================
-
-CREATE DATABASE IF NOT EXISTS nax_nav
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE nax_nav;
 
 -- ── 用户表 ──────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS users (

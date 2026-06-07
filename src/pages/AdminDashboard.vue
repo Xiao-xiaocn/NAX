@@ -15,6 +15,7 @@ import AISettingsTab from '../components/admin/AISettingsTab.vue'
 
 const router = useRouter()
 const auth = inject('auth', null)
+const { confirm, alert } = inject('confirm', {})
 const isSuperAdmin = computed(() => auth?.isSuperAdmin?.value ?? false)
 
 const tabs = computed(() => {
@@ -94,6 +95,7 @@ const creatingUser = ref(false)
 const createUserToast = ref('')
 const leaderboardVisibility = ref('public')
 const registrationEnabled = ref(true)
+const allowedEmailDomains = ref('')
 const userCustomizationEnabled = ref(true)
 const userHideDefaultNavEnabled = ref(true)
 const searchEnabled = ref(true)
@@ -190,6 +192,7 @@ async function fetchAll() {
       const s = sData.settings || {}
       leaderboardVisibility.value = s.leaderboard_visibility || 'public'
       registrationEnabled.value = s.registration_enabled !== 'false'
+      allowedEmailDomains.value = s.allowed_email_domains || ''
       userCustomizationEnabled.value = s.user_customization_enabled !== 'false'
       userHideDefaultNavEnabled.value = s.user_hide_default_nav_enabled !== 'false'
       searchEnabled.value = s.search_enabled !== 'false'
@@ -249,6 +252,7 @@ async function saveAllSettings() {
       body: JSON.stringify({
         leaderboard_visibility: leaderboardVisibility.value,
         registration_enabled: registrationEnabled.value,
+        allowed_email_domains: allowedEmailDomains.value,
         user_customization_enabled: userCustomizationEnabled.value,
         user_hide_default_nav_enabled: userHideDefaultNavEnabled.value,
         search_enabled: searchEnabled.value,
@@ -276,7 +280,8 @@ async function saveAllSettings() {
 }
 
 async function deleteUser(id, username) {
-  if (!confirm(`确认删除用户 "${username}"？此操作不可撤销。`)) return
+  const ok = await confirm(`确认删除用户 "${username}"？此操作不可撤销。`, { title: '删除用户', type: 'danger' })
+  if (!ok) return
   try {
     const token = localStorage.getItem('nax-session')
     const s = token ? JSON.parse(token) : null
@@ -921,6 +926,19 @@ onMounted(fetchAll)
               <input v-model="registrationEnabled" :value="false" type="radio" class="accent-current" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserX :size="13" :stroke-width="1.5" /> 关闭注册</span>
             </label>
+          </div>
+          <div class="pt-3 border-t" :style="{ borderColor: 'var(--border-card)' }">
+            <label class="text-[10px] font-bold uppercase tracking-wider block mb-1.5" :style="{ color: 'var(--text-muted)' }">允许的邮箱后缀（逗号分割，留空不限制）</label>
+            <input
+              v-model="allowedEmailDomains"
+              type="text"
+              placeholder="例如：gmail.com, qq.com, 163.com"
+              class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+              :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }"
+            />
+            <p class="text-[10px] mt-1" :style="{ color: 'var(--text-muted)' }">
+              仅当注册开关开启时生效。设置后只有匹配后缀的邮箱才能注册，留空则不限制。
+            </p>
           </div>
         </div>
 

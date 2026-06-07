@@ -559,6 +559,7 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
     const {
       leaderboard_visibility,
       registration_enabled,
+      allowed_email_domains,
       user_customization_enabled,
       user_hide_default_nav_enabled,
       search_enabled,
@@ -584,6 +585,11 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
 
     if (registration_enabled !== undefined) {
       updates.push(['registration_enabled', registration_enabled ? 'true' : 'false'])
+    }
+
+    if (allowed_email_domains !== undefined) {
+      // 逗号分割，去空格，去空项，存入原始用户输入（不强制格式化，方便用户自行编辑）
+      updates.push(['allowed_email_domains', String(allowed_email_domains).trim()])
     }
 
     if (user_customization_enabled !== undefined) {

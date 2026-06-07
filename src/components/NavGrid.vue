@@ -13,6 +13,7 @@ import LinkFormModal from './admin/LinkFormModal.vue'
 
 const { groupedFilteredLinks, isEmpty, query, isSearching } = inject('search')
 const auth = inject('auth', null)
+const { confirm, alert } = inject('confirm', {})
 const { editMode } = useEditMode()
 const { navLinks, categories, loading: navDataLoading, customizationEnabled, deleteMyCategory, deleteMyLink, createMyCategory,
   updateMyCategory, createMyLink, updateMyLink } = useNavData()
@@ -77,9 +78,24 @@ async function handleCategorySaved({ id, label, icon, is_public, isEdit }) {
 }
 
 async function handleDeleteCategory(cat) {
-  if (!confirm(`确认删除分类 "${cat.label}"？\n该分类下的链接也会被删除。`)) return
+  // cat 本身就是 groupedFilteredLinks 中的一项（{ ...category, links: [] }）
+  const linkCount = cat.links?.length || 0
+
+  if (linkCount > 0) {
+    // 有链接：必须输入"确认删除"才能删除
+    const ok = await confirm(
+      `确定要删除分类 "${cat.label}" 吗？\n该分类下有 ${linkCount} 个链接，删除分类后这些链接将一并被删除。`,
+      { title: '删除分类', type: 'danger', confirmText: '确认删除', requireInput: '确认删除' }
+    )
+    if (!ok) return
+  } else {
+    // 无链接：普通确认即可
+    const ok = await confirm(`确认删除分类 "${cat.label}"？`, { title: '删除分类', type: 'danger' })
+    if (!ok) return
+  }
+
   try {
-    await deleteMyCategory(cat.id)
+    await deleteMyCategory(cat.id, { force: linkCount > 0 })
   } catch (err) {
     alert(typeof err === 'string' ? err : err.message)
   }
@@ -118,7 +134,8 @@ async function handleLinkSaved(data) {
 }
 
 async function handleDeleteLink(link) {
-  if (!confirm(`确认删除链接 "${link.title}"？`)) return
+  const ok = await confirm(`确认删除链接 "${link.title}"？`, { title: '删除链接', type: 'danger' })
+  if (!ok) return
   try {
     await deleteMyLink(link.id)
   } catch (err) {
