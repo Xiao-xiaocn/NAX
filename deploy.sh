@@ -342,11 +342,16 @@ install_deps() {
     die "未找到 package.json，请在项目根目录下运行此脚本"
   fi
 
-  info "npm install --production ..."
-  npm install --production --no-audit --no-fund
+  info "npm install（含构建依赖）..."
+  npm install --no-audit --no-fund
 
   say "依赖安装完成"
-}
+
+  # ── 构建前端 ────────────────────────
+  info "npm run build（Vite 构建前端）..."
+  npm run build
+
+  say "前端构建完成 → dist/"
 
 # ── Step 7: 初始化数据库 & 迁移 ─────────────────────────────────────
 
@@ -435,7 +440,8 @@ print_success() {
   echo -e "  ${GREEN}╔══════════════════════════════════════════════════════════════╗${NC}"
   echo -e "  ${GREEN}║${NC}            ${BOLD}🎉 NAX 后端部署完成！${NC}                            ${GREEN}║${NC}"
   echo -e "  ${GREEN}╠══════════════════════════════════════════════════════════════╣${NC}"
-  echo -e "  ${GREEN}║${NC}  API 地址:   http://${DB_HOST}:${API_PORT}/api/health           ${GREEN}║${NC}"
+  echo -e "  ${GREEN}║${NC}  前端地址:   http://localhost:${API_PORT}                       ${GREEN}║${NC}"
+  echo -e "  ${GREEN}║${NC}  API 地址:   http://localhost:${API_PORT}/api/health           ${GREEN}║${NC}"
   echo -e "  ${GREEN}║${NC}  PM2 名称:   nax-api                                        ${GREEN}║${NC}"
   echo -e "  ${GREEN}║${NC}  PM2 命令:   pm2 status | logs | restart nax-api            ${GREEN}║${NC}"
   echo -e "  ${GREEN}║${NC}  数据库:     ${DB_USER}@${DB_HOST}:${DB_PORT}/${DB_NAME}              ${GREEN}║${NC}"

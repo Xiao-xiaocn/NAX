@@ -1,6 +1,9 @@
 import express from 'express'
 import { config } from './env.js'
 import cors from 'cors'
+import { existsSync } from 'fs'
+import { resolve, dirname } from 'path'
+import { fileURLToPath } from 'url'
 import authRoutes from './routes/auth.js'
 import clickRoutes from './routes/clicks.js'
 import adminRoutes from './routes/admin.js'
@@ -8,6 +11,7 @@ import navDataRoutes from './routes/nav-data.js'
 import faviconRoutes from './routes/favicon.js'
 import aiRoutes from './routes/ai.js'
 
+const __dirname = dirname(fileURLToPath(import.meta.url))
 const app = express()
 const PORT = config.port
 
@@ -51,6 +55,29 @@ app.use('/api/admin', adminRoutes)
 app.use('/api/nav', navDataRoutes)
 app.use('/api/favicon', faviconRoutes)
 app.use('/api/ai', aiRoutes)
+
+// ── Static frontend (production) ──────────────────
+
+const distPath = resolve(__dirname, '..', 'dist')
+if (config.isProduction && existsSync(distPath)) {
+  app.use(express.static(distPath, {
+    maxAge: '7d',
+    setHeaders(res, filePath) {
+      // Immutable hashed assets
+      if (filePath.match(/\.(js|css|woff2?|ttf|svg|png|jpg|webp|ico)(\?|$)/)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+      }
+    },
+  }))
+
+  // SPA fallback — serve index.html for all non-API routes
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/')) return next()
+    res.sendFile(resolve(distPath, 'index.html'))
+  })
+
+  console.log(`  [static] serving dist/ → ${distPath}`)
+}
 
 // ── Error handler ─────────────────────────────────
 
