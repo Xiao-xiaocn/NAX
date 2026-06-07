@@ -2,6 +2,7 @@ import mysql from 'mysql2/promise'
 import { readFileSync } from 'fs'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
+import { execSync } from 'child_process'
 import { config } from './env.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -55,6 +56,19 @@ async function main() {
   }
 
   await conn.end()
+
+  // 自动执行增量迁移（确保新装数据库也打上所有补丁）
+  console.log('\n📦 Running incremental migrations...')
+  try {
+    execSync('node server/migrate.js', {
+      cwd: resolve(__dirname, '..'),
+      stdio: 'inherit',
+    })
+  } catch {
+    console.error('⚠️  Migrations step failed — check output above.')
+    process.exit(1)
+  }
+
   console.log('\n✅ Database initialization complete!')
 }
 

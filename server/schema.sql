@@ -12,6 +12,17 @@
 --   或先配置 .env 后运行部署脚本
 -- ============================================================
 
+-- ── 迁移追踪表 ──────────────────────────────────────
+-- 记录已执行的 schema 迁移版本，用于增量升级。
+-- 新项目初始化时自动标记 000 (initial_schema)。
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version     VARCHAR(20)  NOT NULL PRIMARY KEY,
+  name        VARCHAR(200) NOT NULL,
+  applied_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO schema_migrations (version, name) VALUES ('000', 'initial_schema');
+
 -- ── 用户表 ──────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS users (
   id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

@@ -8,7 +8,8 @@
     "dev:api": "node --watch server/index.js",
     "build": "vite build",
     "preview": "vite preview",
-    "db:init": "node server/init-db.js"
+    "db:init": "node server/init-db.js",
+    "db:migrate": "node server/migrate.js"
   },
   "dependencies": {
     "@lucide/vue": "^1.17.0",
