@@ -64,6 +64,13 @@ export const config = {
     return v === 'true' ? true : (isNaN(v) ? v : parseInt(v, 10))
   })(),
 
+  /** CORS 允许的来源（逗号分隔，用于前后端分离部署） */
+  corsOrigins: (() => {
+    const raw = process.env.CORS_ORIGINS || ''
+    if (!raw.trim()) return null  // null → 使用默认 localhost 列表
+    return raw.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean)
+  })(),
+
   /** JWT 签名密钥 */
   jwtSecret: process.env.JWT_SECRET || 'nax-jwt-secret-v2-7d2a9f1c',
   get isDefaultJwtSecret() { return !process.env.JWT_SECRET },

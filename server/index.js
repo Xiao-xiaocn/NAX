@@ -25,12 +25,14 @@ if (config.trustProxy !== undefined) {
 
 // ── Middleware ────────────────────────────────────
 
+// CORS: use env CORS_ORIGINS if set, otherwise default to localhost dev origins
+const corsOrigins = config.corsOrigins || [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',   // Vite preview
+]
 app.use(cors({
-  origin: [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    'http://localhost:4173',   // Vite preview
-  ],
+  origin: corsOrigins,
   credentials: true,
 }))
 
@@ -89,13 +91,32 @@ app.use((err, _req, res, _next) => {
 // ── Start ─────────────────────────────────────────
 
 const HOST = process.env.BIND_HOST || '0.0.0.0'
+const NODE_ENV_SET = !!process.env.NODE_ENV  // explicitly set vs using default
+
 app.listen(PORT, HOST, () => {
-  console.log('')
-  console.log('  ╔══════════════════════════════════════════╗')
-  console.log('  ║  ⚡ NAX API Server                       ║')
-  console.log(`  ║  http://${HOST}:${PORT}                      ║`)
-  console.log(`  ║  MySQL → ${config.db.database.padEnd(33)}║`)
-  console.log('  ╚══════════════════════════════════════════╝')
+  const lines = [
+    ['', ''],
+    ['  ╔══════════════════════════════════════════╗', ''],
+    ['  ║  ⚡ NAX API Server                       ║', ''],
+    [`  ║  http://${HOST}:${PORT}${' '.repeat(Math.max(0, 38 - String(PORT).length - HOST.length - 7))}║`, ''],
+    [`  ║  MySQL → ${config.db.database.padEnd(33)}║`, ''],
+    ['  ╚══════════════════════════════════════════╝', ''],
+    ['', ''],
+  ]
+  lines.forEach(([line]) => console.log(line))
+
+  // ── Mode banner ──
+  if (config.isProduction) {
+    console.log('  🏭  运行模式: production  (静态文件 ✓   邮件发送 ✓   调试 ✗)')
+  } else {
+    console.log('  🛠️   运行模式: development (静态文件 ✗   邮件发送 ✗   调试 ✓)')
+    if (!NODE_ENV_SET) {
+      console.warn('  ╔══════════════════════════════════════════╗')
+      console.warn('  ║  ⚠  NODE_ENV 未设置，默认使用 development  ║')
+      console.warn('  ║  部署到服务器前请设置 NODE_ENV=production  ║')
+      console.warn('  ╚══════════════════════════════════════════╝')
+    }
+  }
   console.log('')
 
   // Warn if using the default (public) JWT secret
