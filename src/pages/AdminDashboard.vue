@@ -687,16 +687,18 @@ onMounted(fetchAll)
                 />
               </svg>
               <!-- Value labels floating above data points -->
-              <div class="absolute inset-0 pointer-events-none">
+              <div class="absolute inset-0 pointer-events-none overflow-visible">
                 <div class="flex items-end h-full gap-1.5 sm:gap-2">
                   <div
                     v-for="(day, i) in dailyTimeline"
                     :key="'vallabel'+i"
-                    class="flex-1 flex justify-center"
-                    :style="{ marginBottom: Math.round((day.count / (chartData.yMax || 1)) * 100) + '%' }"
+                    class="flex-1 flex flex-col items-center justify-end"
+                    :style="{
+                      marginBottom: ((day.count - chartData.yMin) / (chartData.yRange || 1) * 100).toFixed(2) + '%',
+                    }"
                   >
                     <span
-                      class="text-[10px] font-mono font-bold tabular-nums -translate-y-4 px-1"
+                      class="text-[10px] font-mono font-bold tabular-nums mb-0.5 px-1"
                       :style="{ color: i === dailyTimeline.length - 1 ? 'var(--accent)' : 'var(--text-muted)' }"
                     >{{ day.count }}</span>
                   </div>
