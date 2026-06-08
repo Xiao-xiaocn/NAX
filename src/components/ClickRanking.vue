@@ -2,14 +2,32 @@
 import { ref, computed, onMounted, inject } from 'vue'
 import { TrendingUp } from '@lucide/vue'
 import { useClicks } from '../composables/useClicks'
+import { useGridColumns } from '../composables/useGridColumns'
 import NavCard from './NavCard.vue'
 
 const { linkStats, fetchStats } = useClicks()
 const auth = inject('auth', null)
 const navData = inject('navLinks', null)
+const { gridColsMobile, gridColsDesktop } = useGridColumns()
 
 // Leaderboard visibility: 'public' | 'admin' | 'off'
 const visibility = ref('off')
+
+// Grid columns — follow user's grid settings (same as NavGrid)
+const gridColClass = computed(() => {
+  const m = gridColsMobile.value
+  const d = gridColsDesktop.value
+  const base = m === 0 ? 2 : m
+  const sm   = m === 0 ? 2 : m === 1 ? 1 : 2
+  const md   = d === 0 ? 3 : Math.max(base, d)
+  const lg   = d === 0 ? 4 : d
+  return [
+    `grid-cols-${base}`,
+    `sm:grid-cols-${sm}`,
+    `md:grid-cols-${md}`,
+    `lg:grid-cols-${lg}`,
+  ].join(' ')
+})
 
 // Top 8 links sorted by click count — resolve full link objects
 const top8Links = computed(() => {
@@ -88,8 +106,8 @@ onMounted(async () => {
       </span>
     </div>
 
-    <!-- Same grid as other categories -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+    <!-- Grid follows user's column settings -->
+    <div :class="['grid', gridColClass, 'gap-2 sm:gap-4 lg:gap-5']">
       <div
         v-for="link in top8Links"
         :key="link.id"
