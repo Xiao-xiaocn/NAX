@@ -13,37 +13,57 @@ const router = Router()
  */
 function smtpErrorMessage(err) {
   const code = err.code || ''
-  const response = err.response || err.message || ''
-  const msg = response.toLowerCase()
+  const message = err.message || ''
+  const response = err.response || ''
+  const fullMsg = (message + ' ' + response).toLowerCase()
 
   if (code === 'ESMTP_NOT_CONFIGURED') return err.message
 
-  // Authentication failures (wrong password, no auth code, account locked)
-  if (code === 'EAUTH' || /535|auth|login fail|invalid login/i.test(msg)) {
-    if (/account.*abnormal|service.*not open|登录|账号异常/i.test(msg)) {
+  // ── DNS 解析失败 ──
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || /getaddrinfo|enotfound|dns.*fail/i.test(fullMsg)) {
+    return `无法解析邮件服务器地址(${err.hostname || 'SMTP_HOST'})：请确认 SMTP 主机地址正确，且服务器 DNS 可正常解析`
+  }
+
+  // ── 连接超时 ──
+  if (code === 'ETIMEDOUT' || /timed?\s*out/i.test(fullMsg)) {
+    return '连接邮件服务器超时(15s)：端口可能被云服务商封禁 → 请尝试切换到 465 端口(SSL)，或检查防火墙/安全组规则'
+  }
+
+  // ── 连接被拒绝 ──
+  if (code === 'ECONNREFUSED' || /connection\s+refused/i.test(fullMsg)) {
+    return '邮件服务器拒绝连接：端口可能被云服务商封禁(腾讯云/阿里云常封 25/587 端口) → 请尝试切换到 465 端口(SSL)'
+  }
+
+  // ── 认证失败 ──
+  if (code === 'EAUTH' || /535|auth|login\s+fail|invalid\s+login/i.test(fullMsg)) {
+    if (/account.*abnormal|service.*not open|登录|账号异常/i.test(fullMsg)) {
       return '邮箱账号异常或SMTP服务未开启，请登录邮箱开启SMTP服务并获取授权码'
     }
-    if (/password|incorrect/i.test(msg)) {
-      return 'SMTP密码错误，请使用邮箱授权码（非登录密码）'
+    if (/password|incorrect|wrong/i.test(fullMsg)) {
+      return 'SMTP密码错误：请使用邮箱授权码（非登录密码），通常需要在邮箱设置中生成专用授权码'
     }
-    if (/frequency|频繁/i.test(msg)) {
+    if (/frequency|频繁|rate/i.test(fullMsg)) {
       return '登录频率过高，请稍后再试'
     }
-    return 'SMTP认证失败，请检查授权码和SMTP服务是否已开启'
+    return 'SMTP认证失败，请检查授权码是否正确，以及SMTP服务是否已开启'
   }
 
-  // Connection failures (port blocked, wrong host, DNS)
-  if (code === 'ECONNECTION' || code === 'ETIMEDOUT' || code === 'ESOCKET' ||
-      /connect|timeout|socket|dns|refused/i.test(msg)) {
-    return '无法连接邮件服务器：端口可能被云服务商封禁（尝试 465 端口），或检查 SMTP 主机地址'
+  // ── 证书 / TLS 错误 ──
+  if (code === 'CERT_HAS_EXPIRED' || /certificate|ssl|tls|self[\s-]*signed|unable\s+to\s+verify|DEPTH_ZERO/i.test(fullMsg)) {
+    return '邮件服务器证书验证失败(自签/过期证书)：请尝试使用 465 端口(SSL)，或检查邮件服务器证书配置'
   }
 
-  // Certificate errors
-  if (/certificate|ssl|tls/i.test(msg)) {
-    return '邮件服务器 SSL/TLS 证书验证失败，检查端口和加密设置'
+  // ── 通用连接失败 ──
+  if (code === 'ESOCKET' || code === 'ECONNRESET' || /socket|connect/i.test(fullMsg)) {
+    return '无法连接邮件服务器：端口可能被云服务商封禁 → 请尝试切换到 465 端口(SSL)，或检查 SMTP 主机地址和防火墙规则'
   }
 
-  // Fallback: include the original error code + response
+  // ── SMTP 拒收 ──
+  if (/550|551|552|553|554/.test(code) || /mailbox|recipient|spam|blocked/i.test(fullMsg)) {
+    return `邮件被服务器拒收(${code})：收件地址可能不存在、邮箱已满、或被反垃圾策略拦截`
+  }
+
+  // ── 兜底 ──
   return `${code}: ${response}`.trim().replace(/: $/, '') || '未知邮件发送错误'
 }
 

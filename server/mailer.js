@@ -35,6 +35,35 @@ async function loadDBSettings() {
 }
 
 /**
+ * Auto-detect secure (SSL/TLS) setting based on port.
+ *
+ * Port 465 → SMTPS (secure: true)
+ * Port 587 → STARTTLS (secure: false)
+ * Port 25  → STARTTLS / plain (secure: false)
+ *
+ * Explicit user setting (DB or env) takes priority over auto-detection.
+ *
+ * @param {number} port
+ * @param {string|boolean|undefined} dbSecureRaw - raw value from DB settings table
+ * @returns {boolean}
+ */
+function resolveSecure(port, dbSecureRaw) {
+  // DB explicit setting takes highest priority
+  if (dbSecureRaw !== undefined && dbSecureRaw !== null && dbSecureRaw !== '') {
+    return dbSecureRaw === 'true' || dbSecureRaw === true
+  }
+  // Env SMTP_SECURE explicitly set by user?
+  if (process.env.SMTP_SECURE !== undefined && process.env.SMTP_SECURE !== '') {
+    return config.smtp.secure  // already parsed as boolean in env.js
+  }
+  // Auto-detect from port
+  if (port === 465) return true   // SMTPS — 推荐，云服务器不被封
+  if (port === 587 || port === 25) return false  // STARTTLS
+  // Unknown port: default to false (safer — STARTTLS upgrade)
+  return false
+}
+
+/**
  * Reset the cached transporter so it's re-created on next send.
  */
 export function resetTransporter() {
@@ -57,10 +86,11 @@ export async function getTransporter() {
   // Determine effective SMTP config: DB > env > null
   const host = dbConfig.smtp_host || config.smtp.host
   const port = parseInt(dbConfig.smtp_port || config.smtp.port, 10)
-  const secure = (dbConfig.smtp_secure || config.smtp.secure) === 'true' || (dbConfig.smtp_secure || config.smtp.secure) === true
   const user = dbConfig.smtp_user || config.smtp.user
   const pass = dbConfig.smtp_pass || config.smtp.pass
   const from = dbConfig.smtp_from || config.smtp.from || user || 'noreply@nax-nav.local'
+  // Port-aware secure auto-detection; explicit user setting (DB or env) wins
+  const secure = resolveSecure(port, dbConfig.smtp_secure)
 
   const siteName = dbConfig.site_name || config.branding.siteName
 
@@ -68,15 +98,26 @@ export async function getTransporter() {
   if (transporter) return { transporter, from, siteName }
 
   if (host) {
+    // 诊断日志：记录实际使用的连接参数
+    console.log(`[mailer] 创建 Transporter → ${host}:${port}  secure=${secure}`)
+
     transporter = nodemailer.createTransport({
       host,
       port,
       secure,
-      auth: { user, pass },
-      // Timeouts to avoid hanging on blocked ports (Tencent Cloud etc.)
-      connectionTimeout: 10000,   // 10s to establish TCP connection
-      greetingTimeout: 8000,      // 8s for server greeting
-      socketTimeout: 12000,       // 12s for socket inactivity
+      // 仅当 user 有值时传入 auth，避免空凭据认证报错
+      ...(user ? { auth: { user, pass } } : {}),
+      // TLS 兼容：容忍自签/内部 CA 证书，兼容国内云服务器
+      tls: {
+        rejectUnauthorized: false,
+        minVersion: 'TLSv1.2',
+      },
+      // 超时加长：国内云服务器跨国连接需要更充裕的时间
+      connectionTimeout: 15000,   // 15s for TCP connection
+      greetingTimeout: 12000,     // 12s for server greeting
+      socketTimeout: 30000,       // 30s for socket inactivity
+      // 开发模式开启 Nodemailer 调试输出，方便排查
+      debug: !isProduction,
     })
   } else if (isProduction) {
     // Production MUST have SMTP configured — throw clear error instead of silently logging
