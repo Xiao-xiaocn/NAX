@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-⚠️ **重要规则：每一次写入/修改代码之前，必须先新建 Git 分支。等用户测试完毕并明确说"合并"之后，才可以合并到主分支。**
+⚠️ **重要规则：每一次写入/修改代码之前，必须先新建 Git 分支。等用户测试完毕并明确说"合并"之后，才可以合并到主分支。如果已有未合并的分支，不需要新建分支，继续在原有分支上修改。**
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
