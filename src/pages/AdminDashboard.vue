@@ -126,7 +126,6 @@ const smtpSecure = ref(false)
 const smtpUser = ref('')
 const smtpPass = ref('')
 const smtpFrom = ref('')
-const smtpTestEmail = ref('')
 const smtpTestSending = ref(false)
 const smtpTestResult = ref('')
 const smtpTestOk = ref(false)
@@ -286,12 +285,6 @@ async function saveAllSettings() {
 }
 
 async function sendTestEmail() {
-  const email = (smtpTestEmail.value || '').trim()
-  if (!email) {
-    smtpTestResult.value = '请输入测试邮箱地址'
-    smtpTestOk.value = false
-    return
-  }
   smtpTestSending.value = true
   smtpTestResult.value = ''
   try {
@@ -303,7 +296,6 @@ async function sendTestEmail() {
         'Content-Type': 'application/json',
         ...(s?.token ? { Authorization: `Bearer ${s.token}` } : {}),
       },
-      body: JSON.stringify({ to: email }),
     })
     const data = await res.json()
     if (res.ok) {
@@ -1258,19 +1250,8 @@ onMounted(fetchAll)
         <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
           <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🧪 测试邮件发送</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">修改 SMTP 配置后，先保存设置，再发送测试邮件验证配置是否正确。</p>
-          <div class="flex items-center gap-3 flex-wrap">
-            <div class="flex items-center gap-2 px-3 py-2 rounded-lg border flex-1 min-w-[200px]"
-              :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }">
-              <Mail :size="13" :stroke-width="1.5" :color="'var(--text-muted)'" />
-              <input
-                v-model="smtpTestEmail"
-                type="text"
-                placeholder="输入接收测试邮件的邮箱地址"
-                class="flex-1 bg-transparent outline-none text-xs"
-                :style="{ color: 'var(--text-primary)' }"
-              />
-            </div>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">修改 SMTP 配置后，先保存设置，再点击按钮发送测试邮件到自己的邮箱。</p>
+          <div class="flex items-center gap-3">
             <button
               @click="sendTestEmail"
               :disabled="smtpTestSending"
@@ -1279,7 +1260,7 @@ onMounted(fetchAll)
             >
               <Send v-if="!smtpTestSending" :size="12" :stroke-width="2" />
               <Loader2 v-else :size="12" :stroke-width="2" class="animate-spin" />
-              {{ smtpTestSending ? '发送中...' : '发送测试邮件' }}
+              {{ smtpTestSending ? '发送中...' : '发送测试邮件给自己' }}
             </button>
           </div>
           <div

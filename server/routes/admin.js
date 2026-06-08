@@ -701,16 +701,15 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
 
 router.post('/settings/test-email', requireSuperAdmin, async (req, res) => {
   try {
-    const { to } = req.body
-    const targetEmail = (to || '').trim()
+    // Use current user's email — the button is "send to myself"
+    const targetEmail = req.user?.email
 
-    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
-      return res.status(400).json({ error: '请输入有效的测试邮箱地址' })
+    if (!targetEmail) {
+      return res.status(400).json({ error: '无法获取当前用户邮箱' })
     }
 
     const { sendVerificationEmail } = await import('../mailer.js')
 
-    // Send a test email (type 'test' — different wording in the email)
     await sendVerificationEmail(targetEmail, '000000', 'test')
 
     res.json({ message: `测试邮件已发送至 ${targetEmail}，请检查收件箱` })
