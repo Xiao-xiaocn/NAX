@@ -687,7 +687,7 @@ onMounted(fetchAll)
                 />
               </svg>
               <!-- Value labels -->
-              <div class="absolute inset-x-0 top-0 bottom-0 pointer-events-none overflow-hidden">
+              <div class="absolute inset-0 pointer-events-none">
                 <div class="flex items-end h-full gap-1.5 sm:gap-2 px-0">
                   <div
                     v-for="(day, i) in dailyTimeline"
