@@ -41,7 +41,7 @@ Three `VITE_*` variables in `.env` are used at **build time** for HTML injection
 
 The project has **no test framework** — there is no `npm test` or test directory.
 
-**Vite config** (`vite.config.js`): dev server binds `0.0.0.0:5173`, proxies `/api` to `http://127.0.0.1:3001`, and allows the FRP host `frp.xgoto.cn`. The Express server (`server/index.js`) binds `0.0.0.0:3001`, trusts the first reverse proxy by default (set `TRUST_PROXY=0` to disable), and has hardcoded CORS origins for `localhost:5173`, `127.0.0.1:5173`, and `localhost:4173` — update these if you add new dev origins.
+**Vite config** (`vite.config.js`): dev server binds `0.0.0.0:5173`, proxies `/api` to `http://127.0.0.1:3001`, and allows the FRP host `frp.xgoto.cn`. The Express server (`server/index.js`) binds `0.0.0.0:3001`, trusts the first reverse proxy by default (set `TRUST_PROXY=0` to disable). CORS origins default to `localhost:5173`, `127.0.0.1:5173`, `localhost:4173` for dev, but can be overridden via `CORS_ORIGINS` in `.env` (comma-separated URLs) for separated frontend/backend deployments.
 
 `npm run db:init` runs `server/init-db.js` which creates the database, executes `server/schema.sql` (the full up-to-date schema for new installs), then runs `server/migrate.js` to apply any additional incremental SQL migrations from `server/migrations/`. On Windows, it auto-detects WSL2's IP when `DB_HOST` is localhost/127.0.0.1.
 
@@ -271,6 +271,18 @@ The endpoint requires auth (`requireAuth`) and checks `ai_autocomplete_enabled` 
 
 Uses the free ip-api.com service (no API key required) to resolve IP addresses to country names. Features in-memory caching (IP→country mappings persist for process lifetime), rate limiting (max 45 req/min, queued with 1500ms interval), and batch resolution. Also provides `resolveAndPersistCountry()` which updates the `clicks.country` column for already-recorded clicks. Localhost/private IPs return `'本地'`.
 
+### SMTP Mailer (`server/mailer.js`)
+
+Mail transporter is created via `getTransporter()` with config priority: DB settings > env vars > dev stub. Key behaviors:
+- **Port auto-detection**: `resolveSecure()` maps 465→SMTPS, 587/25→STARTTLS. Explicit `SMTP_SECURE` setting wins.
+- **TLS**: `rejectUnauthorized: false` + `minVersion: 'TLSv1.2'` to tolerate self-signed/internal CA certs (common on Chinese cloud servers).
+- **Timeouts**: connection 15s, greeting 12s, socket 30s (generous for cross-region cloud connections).
+- **Auth safety**: `auth` object only passed when `user` is non-empty, avoiding empty-credential errors.
+- **Diagnostics**: logs `host:port secure=...` at creation; enables Nodemailer debug in dev mode.
+- **Dev stub**: when no SMTP host is configured in non-production, codes are logged to console instead of sent.
+
+Error messages from `smtpErrorMessage()` in `server/routes/auth.js` now distinguish 7 categories: DNS failure, connection timeout, connection refused, auth failure, certificate/TLS error, SMTP rejection (550-554), and generic fallback — each with targeted fix suggestions (e.g., "try port 465").
+
 ### Seed/Fallback Data (`src/data/navLinks.js`)
 
 Serves dual purpose: static fallback when the API is unreachable, and seed source for `POST /api/nav/seed`. Each link references a category by its string ID. Do not add static `clicks` fields — those come from the API live.
@@ -287,8 +299,9 @@ Loaded once by `server/env.js` (no dotenv dependency). All config centralized th
 - `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` — MySQL connection (`DB_NAME` defaults to `nax_nav`, fully customizable)
 - `JWT_SECRET` — HMAC-SHA256 signing key (optional; defaults to a built-in value, change for production)
 - `TRUST_PROXY` — set to `'0'` or `'false'` to disable reverse-proxy trust (default: trust first proxy); useful behind nginx/frp
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` — email (optional; dev mode logs codes to console)
-- `NODE_ENV` — set to `production` to enable real email sending
+- `CORS_ORIGINS` — comma-separated frontend URLs for CORS (optional; defaults to localhost dev origins; only needed for separated frontend/backend deployments)
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` — email (optional; dev mode logs codes to console). `SMTP_SECURE` is auto-detected from port (465→true, 587/25→false) if not explicitly set. TLS accepts self-signed certs (`rejectUnauthorized: false`). Connection timeout: 15s, greeting: 12s, socket: 30s.
+- `NODE_ENV` — set to `production` to enable real email sending + static file serving. Server prints a mode banner on startup and warns if `NODE_ENV` was not explicitly set.
 
 On Windows, `db.js` auto-detects WSL2's IP for MySQL connections when `DB_HOST` is localhost/127.0.0.1.
 
