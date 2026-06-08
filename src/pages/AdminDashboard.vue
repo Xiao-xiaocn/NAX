@@ -661,11 +661,12 @@ onMounted(fetchAll)
           <div v-if="dailyTimeline.length === 0" class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无数据</div>
           <div v-else>
             <!-- SVG Area + Line Chart -->
-            <div class="relative h-28">
+            <div class="h-32">
               <svg
-                class="w-full h-full overflow-visible"
+                class="w-full h-full"
                 :viewBox="chartViewBox"
                 preserveAspectRatio="none"
+                style="overflow: visible;"
               >
                 <defs>
                   <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
@@ -685,25 +686,20 @@ onMounted(fetchAll)
                   stroke-linejoin="round"
                   vector-effect="non-scaling-stroke"
                 />
+                <!-- Value labels above data points -->
+                <text
+                  v-for="(day, i) in dailyTimeline"
+                  :key="'label'+i"
+                  :x="i"
+                  :y="(chartData.yMax - day.count - chartData.yRange * 0.08).toFixed(2)"
+                  text-anchor="middle"
+                  font-size="0.8"
+                  font-weight="700"
+                  font-family="JetBrains Mono, Consolas, monospace"
+                  :fill="i === dailyTimeline.length - 1 ? 'var(--accent)' : 'var(--text-muted)'"
+                  vector-effect="non-scaling-stroke"
+                >{{ day.count }}</text>
               </svg>
-              <!-- Value labels floating above data points -->
-              <div class="absolute inset-0 pointer-events-none overflow-visible">
-                <div class="flex items-end h-full gap-1.5 sm:gap-2">
-                  <div
-                    v-for="(day, i) in dailyTimeline"
-                    :key="'vallabel'+i"
-                    class="flex-1 flex flex-col items-center justify-end"
-                    :style="{
-                      marginBottom: ((day.count - chartData.yMin) / (chartData.yRange || 1) * 100).toFixed(2) + '%',
-                    }"
-                  >
-                    <span
-                      class="text-[10px] font-mono font-bold tabular-nums mb-0.5 px-1"
-                      :style="{ color: i === dailyTimeline.length - 1 ? 'var(--accent)' : 'var(--text-muted)' }"
-                    >{{ day.count }}</span>
-                  </div>
-                </div>
-              </div>
             </div>
             <!-- Date labels below chart -->
             <div class="flex gap-1.5 sm:gap-2 mt-1.5">
