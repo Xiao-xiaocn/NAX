@@ -137,7 +137,7 @@ export async function getTransporter() {
         console.log(`║  Subject: ${options.subject.padEnd(34)}║`)
         console.log('╠══════════════════════════════════════════════╣')
         // Extract code from HTML
-        const codeMatch = options.html.match(/<strong[^>]*>(\d{6})<\/strong>/)
+        const codeMatch = options.html.match(/<(?:span|strong|b)[^>]*>(\d{6})<\/(?:span|strong|b)>/)
         if (codeMatch) {
           console.log(`║  Code:    ${codeMatch[1].padEnd(34)}║`)
         }
