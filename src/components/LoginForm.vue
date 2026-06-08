@@ -621,7 +621,7 @@ const codeCooldownText = computed(() =>
 
             <!-- Disclaimer -->
             <label class="flex items-start gap-2 cursor-pointer select-none">
-              <input v-model="agreedToTerms" type="checkbox" class="mt-0.5 accent-current shrink-0" />
+              <input v-model="agreedToTerms" type="checkbox" class="mt-0.5 checkbox-accent shrink-0" />
               <span class="text-[11px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
                 我已阅读并同意<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('terms')">《服务协议》</span>和<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('privacy')">《隐私政策》</span>
               </span>
@@ -930,7 +930,7 @@ const codeCooldownText = computed(() =>
 
             <!-- Disclaimer -->
             <label class="flex items-start gap-2 cursor-pointer select-none">
-              <input v-model="agreedToTerms" type="checkbox" class="mt-0.5 accent-current shrink-0" />
+              <input v-model="agreedToTerms" type="checkbox" class="mt-0.5 checkbox-accent shrink-0" />
               <span class="text-[11px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
                 我已阅读并同意<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('terms')">《服务协议》</span>和<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('privacy')">《隐私政策》</span>
               </span>

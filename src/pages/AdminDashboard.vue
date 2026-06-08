@@ -829,7 +829,7 @@ onMounted(fetchAll)
             </div>
             <div class="flex items-end pb-2">
               <label class="flex items-center gap-2 cursor-pointer">
-                <input v-model="newUser.is_admin" type="checkbox" class="accent-current" :disabled="creatingUser" />
+                <input v-model="newUser.is_admin" type="checkbox" class="checkbox-accent" :disabled="creatingUser" />
                 <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">设为管理员</span>
               </label>
             </div>
@@ -1016,15 +1016,15 @@ onMounted(fetchAll)
           <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制首页是否展示前8名点击排行版，及其可见范围</p>
           <div class="flex items-center gap-3 flex-wrap">
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="leaderboardVisibility" value="public" type="radio" class="accent-current" />
+              <input v-model="leaderboardVisibility" value="public" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Globe2 :size="13" :stroke-width="1.5" /> 所有人可见</span>
             </label>
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="leaderboardVisibility" value="admin" type="radio" class="accent-current" />
+              <input v-model="leaderboardVisibility" value="admin" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Lock :size="13" :stroke-width="1.5" /> 仅管理员可见</span>
             </label>
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="leaderboardVisibility" value="off" type="radio" class="accent-current" />
+              <input v-model="leaderboardVisibility" value="off" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 关闭</span>
             </label>
           </div>
@@ -1037,11 +1037,11 @@ onMounted(fetchAll)
           <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">开启或关闭新用户注册功能。关闭后登录页面将隐藏注册入口。</p>
           <div class="flex items-center gap-3 flex-wrap">
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="registrationEnabled" :value="true" type="radio" class="accent-current" />
+              <input v-model="registrationEnabled" :value="true" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserPlus :size="13" :stroke-width="1.5" /> 开启注册</span>
             </label>
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="registrationEnabled" :value="false" type="radio" class="accent-current" />
+              <input v-model="registrationEnabled" :value="false" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserX :size="13" :stroke-width="1.5" /> 关闭注册</span>
             </label>
           </div>
@@ -1067,11 +1067,11 @@ onMounted(fetchAll)
           <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制普通用户是否可以在主页添加、编辑、删除自己的导航分类和链接。可在用户管理中为特定用户单独覆盖。</p>
           <div class="flex items-center gap-3 flex-wrap">
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="userCustomizationEnabled" :value="true" type="radio" class="accent-current" />
+              <input v-model="userCustomizationEnabled" :value="true" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserCog :size="13" :stroke-width="1.5" /> 允许</span>
             </label>
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="userCustomizationEnabled" :value="false" type="radio" class="accent-current" />
+              <input v-model="userCustomizationEnabled" :value="false" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 禁止</span>
             </label>
           </div>
@@ -1084,11 +1084,11 @@ onMounted(fetchAll)
           <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制普通用户是否可以在偏好设置中隐藏系统默认导航链接。可在用户管理中为特定用户单独覆盖。</p>
           <div class="flex items-center gap-3 flex-wrap">
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="userHideDefaultNavEnabled" :value="true" type="radio" class="accent-current" />
+              <input v-model="userHideDefaultNavEnabled" :value="true" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Globe2 :size="13" :stroke-width="1.5" /> 允许</span>
             </label>
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="userHideDefaultNavEnabled" :value="false" type="radio" class="accent-current" />
+              <input v-model="userHideDefaultNavEnabled" :value="false" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 禁止</span>
             </label>
           </div>
@@ -1101,11 +1101,11 @@ onMounted(fetchAll)
           <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">开启：搜索框输入后回车跳转第三方搜索引擎。关闭：仅本地导航过滤，不跳转外部搜索。</p>
           <div class="flex items-center gap-3 flex-wrap">
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="searchEnabled" :value="true" type="radio" class="accent-current" />
+              <input v-model="searchEnabled" :value="true" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Search :size="13" :stroke-width="1.5" /> 开启第三方搜索</span>
             </label>
             <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="searchEnabled" :value="false" type="radio" class="accent-current" />
+              <input v-model="searchEnabled" :value="false" type="radio" class="radio-accent" />
               <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 仅本地过滤</span>
             </label>
           </div>
@@ -1184,7 +1184,7 @@ onMounted(fetchAll)
           <div class="flex items-center gap-3 flex-wrap">
             <label v-for="t in [{id:'apple',label:'Apple 极简'},{id:'obsidian',label:'暗黑钛金'},{id:'glass',label:'奢华玻璃'},{id:'brutal',label:'新残酷主义'}]" :key="t.id"
               class="flex items-center gap-2 cursor-pointer">
-              <input v-model="defaultTheme" :value="t.id" type="radio" class="accent-current" />
+              <input v-model="defaultTheme" :value="t.id" type="radio" class="radio-accent" />
               <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">{{ t.label }}</span>
             </label>
           </div>
@@ -1239,7 +1239,7 @@ onMounted(fetchAll)
             </div>
             <div class="sm:col-span-2">
               <label class="flex items-center gap-2 cursor-pointer">
-                <input v-model="smtpSecure" type="checkbox" class="accent-current" />
+                <input v-model="smtpSecure" type="checkbox" class="checkbox-accent" />
                 <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">使用 SSL/TLS 加密连接 (secure)</span>
               </label>
             </div>
@@ -1357,7 +1357,7 @@ onMounted(fetchAll)
                     borderColor: perms.is_admin ? 'var(--accent)' : 'var(--border-input)',
                   }"
                 >
-                  <input v-model="perms.is_admin" type="checkbox" class="accent-current" />
+                  <input v-model="perms.is_admin" type="checkbox" class="checkbox-accent" />
                   <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">设为管理员</span>
                 </label>
               </div>
@@ -1453,7 +1453,7 @@ onMounted(fetchAll)
                     borderColor: perms.can_use_ai ? 'var(--accent)' : 'var(--border-input)',
                   }"
                 >
-                  <input v-model="perms.can_use_ai" type="checkbox" class="accent-current" />
+                  <input v-model="perms.can_use_ai" type="checkbox" class="checkbox-accent" />
                   <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许使用 AI 补全功能</span>
                 </label>
               </div>

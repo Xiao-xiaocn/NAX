@@ -306,6 +306,62 @@ body {
 }
 
 /* ============================================
+   Radio & Checkbox — Theme-aware custom styles
+   ============================================ */
+.radio-accent,
+.checkbox-accent {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  margin: 0;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  outline: none;
+}
+.radio-accent {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--border-input);
+  background: var(--bg-input);
+}
+.radio-accent:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.radio-accent:checked {
+  border-color: var(--accent);
+  border-width: 5px;
+  background: var(--bg-input);
+}
+.radio-accent:focus-visible {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.checkbox-accent {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 2px solid var(--border-input);
+  background: var(--bg-input);
+}
+.checkbox-accent:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.checkbox-accent:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+  background-size: 12px 12px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.checkbox-accent:focus-visible {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ============================================
    Focus Ring
    ============================================ */
 :focus-visible {

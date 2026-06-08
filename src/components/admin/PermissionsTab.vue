@@ -234,7 +234,7 @@ fetchUsers()
             borderColor: perms.can_customize ? 'var(--accent)' : 'var(--border-input)',
           }"
         >
-          <input v-model="perms.can_customize" type="checkbox" class="accent-current" />
+          <input v-model="perms.can_customize" type="checkbox" class="checkbox-accent" />
           <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许用户自定义分类与链接</span>
         </label>
         <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">允许该用户添加、编辑、删除自己的导航分类和链接</p>
@@ -244,7 +244,7 @@ fetchUsers()
             borderColor: perms.hide_default_nav ? 'var(--accent)' : 'var(--border-input)',
           }"
         >
-          <input v-model="perms.hide_default_nav" type="checkbox" class="accent-current" />
+          <input v-model="perms.hide_default_nav" type="checkbox" class="checkbox-accent" />
           <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许隐藏默认导航</span>
         </label>
         <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">允许该用户在偏好设置中隐藏系统默认导航链接</p>
@@ -261,7 +261,7 @@ fetchUsers()
             borderColor: perms.can_use_ai ? 'var(--accent)' : 'var(--border-input)',
           }"
         >
-          <input v-model="perms.can_use_ai" type="checkbox" class="accent-current" />
+          <input v-model="perms.can_use_ai" type="checkbox" class="checkbox-accent" />
           <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许使用 AI 补全功能</span>
         </label>
         <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">

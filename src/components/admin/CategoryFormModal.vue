@@ -163,7 +163,7 @@ function handleClose() {
               borderColor: isPublic ? 'var(--accent)' : 'var(--border-input)',
             }"
           >
-            <input v-model="isPublic" type="checkbox" class="accent-current" />
+            <input v-model="isPublic" type="checkbox" class="checkbox-accent" />
             <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">所有用户共有</span>
             <span class="text-[10px]" :style="{ color: 'var(--text-muted)' }">（公开此分类给所有用户）</span>
           </label>
