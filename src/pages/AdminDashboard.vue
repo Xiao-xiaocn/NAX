@@ -456,12 +456,36 @@ const maxCountryCount = computed(() => {
   return countryDist.value[0]?.count || 1
 })
 
-const maxDailyCount = computed(() => {
-  let max = 1
-  for (const d of dailyTimeline.value) {
-    if (d.count > max) max = d.count
-  }
-  return max
+// ── 7-day trend chart computed ──
+const chartData = computed(() => {
+  const values = dailyTimeline.value.map(d => d.count)
+  const min = values.length ? Math.min(...values) : 0
+  const max = values.length ? Math.max(...values) : 0
+  const range = max - min || Math.max(1, max, 1)
+  const pad = range * 0.2
+  const yMin = Math.max(0, min - pad)
+  const yMax = max + pad
+  const yRange = yMax - yMin || 2
+  const n = dailyTimeline.value.length
+  return { yMin, yMax, yRange, n }
+})
+
+const chartLinePoints = computed(() => {
+  const { yMax } = chartData.value
+  return dailyTimeline.value.map((d, i) => `${i},${(yMax - d.count).toFixed(2)}`).join(' ')
+})
+
+const chartAreaPoints = computed(() => {
+  const { yMax, yRange, n } = chartData.value
+  if (n === 0) return ''
+  const top = dailyTimeline.value.map((d, i) => `${i},${(yMax - d.count).toFixed(2)}`).join(' ')
+  return `0,${yRange.toFixed(2)} ${top} ${n - 1},${yRange.toFixed(2)}`
+})
+
+const chartViewBox = computed(() => {
+  const { yRange, n } = chartData.value
+  if (n <= 1) return '0 0 1 2'
+  return `0 0 ${n - 1} ${yRange.toFixed(2)}`
 })
 
 onMounted(fetchAll)
@@ -628,14 +652,79 @@ onMounted(fetchAll)
         <!-- Daily Timeline -->
         <div class="p-5 rounded-[var(--radius-lg)] border space-y-4 mt-5"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">📊 7日点击趋势</h3>
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">📊 7日点击趋势</h3>
+            <span class="text-[10px] font-mono font-semibold" :style="{ color: 'var(--text-muted)' }">
+              最高 {{ Math.round(chartData.yMax) }} · 最低 {{ Math.round(chartData.yMin) }}
+            </span>
+          </div>
           <div v-if="dailyTimeline.length === 0" class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无数据</div>
-          <div v-else class="flex items-end gap-1.5 sm:gap-2 h-32">
-            <div v-for="(day, i) in dailyTimeline" :key="day.date" class="flex-1 flex flex-col items-center gap-1.5 min-w-0">
-              <span class="text-[10px] font-mono tabular-nums font-semibold" :style="{ color: day.count > 0 ? 'var(--text-secondary)' : 'var(--text-muted)' }">{{ day.count }}</span>
-              <div class="w-full rounded-t-md transition-all duration-500 min-h-[2px]"
-                :style="{ height: Math.max(2, Math.round((day.count / maxDailyCount) * 100)) + '%', backgroundColor: day.count > 0 ? 'var(--accent)' : 'var(--border-color)', opacity: day.count > 0 ? 0.7 : 0.3 }"></div>
-              <span class="text-[9px] font-medium whitespace-nowrap" :style="{ color: 'var(--text-muted)' }">{{ formatDateShort(day.date) }}</span>
+          <div v-else>
+            <!-- SVG Area + Line Chart -->
+            <div class="relative h-28">
+              <svg
+                class="w-full h-full overflow-visible"
+                :viewBox="chartViewBox"
+                preserveAspectRatio="none"
+              >
+                <defs>
+                  <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.25" />
+                    <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.03" />
+                  </linearGradient>
+                </defs>
+                <!-- Area fill -->
+                <polygon :points="chartAreaPoints" fill="url(#trendAreaGrad)" />
+                <!-- Trend line -->
+                <polyline
+                  :points="chartLinePoints"
+                  fill="none"
+                  stroke="var(--accent)"
+                  stroke-width="0.12"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  vector-effect="non-scaling-stroke"
+                />
+                <!-- Data dots -->
+                <circle
+                  v-for="(day, i) in dailyTimeline"
+                  :key="'dot'+i"
+                  :cx="i"
+                  :cy="(chartData.yMax - day.count).toFixed(2)"
+                  r="0.35"
+                  fill="var(--accent)"
+                  vector-effect="non-scaling-stroke"
+                />
+              </svg>
+              <!-- Value labels floating above data points -->
+              <div class="absolute inset-0 pointer-events-none">
+                <div class="flex items-end h-full gap-1.5 sm:gap-2">
+                  <div
+                    v-for="(day, i) in dailyTimeline"
+                    :key="'vallabel'+i"
+                    class="flex-1 flex justify-center"
+                    :style="{ marginBottom: Math.round((day.count / (chartData.yMax || 1)) * 100) + '%' }"
+                  >
+                    <span
+                      class="text-[10px] font-mono font-bold tabular-nums -translate-y-4 px-1"
+                      :style="{ color: i === dailyTimeline.length - 1 ? 'var(--accent)' : 'var(--text-muted)' }"
+                    >{{ day.count }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- Date labels below chart -->
+            <div class="flex gap-1.5 sm:gap-2 mt-1.5">
+              <div v-for="(day, i) in dailyTimeline" :key="'date'+i" class="flex-1 flex justify-center min-w-0">
+                <span
+                  class="text-[9px] font-medium whitespace-nowrap px-1 py-0.5 rounded"
+                  :style="{
+                    color: i === dailyTimeline.length - 1 ? 'var(--accent)' : 'var(--text-muted)',
+                    backgroundColor: i === dailyTimeline.length - 1 ? 'var(--accent-soft)' : 'transparent',
+                    fontWeight: i === dailyTimeline.length - 1 ? '700' : '500',
+                  }"
+                >{{ formatDateShort(day.date) }}</span>
+              </div>
             </div>
           </div>
         </div>
