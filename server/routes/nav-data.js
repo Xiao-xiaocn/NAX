@@ -257,7 +257,7 @@ router.post('/categories', requireAdmin, async (req, res) => {
     const sortOrder = maxRow[0]?.next || 0
 
     await pool.query(
-      'INSERT INTO categories (id, label, icon, sort_order, is_public) VALUES (?, ?, ?, ?, ?)',
+      "INSERT INTO categories (id, label, icon, sort_order, is_public, review_status) VALUES (?, ?, ?, ?, ?, 'approved')",
       [id, label, icon, sortOrder, is_public ? 1 : 0],
     )
 
@@ -546,9 +546,10 @@ router.post('/my/categories', requireAuth, checkCustomization, async (req, res) 
     const [maxRow] = await pool.query('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM categories')
     const sortOrder = maxRow[0]?.next || 0
 
-    // Public user categories go to pending review
+    // Public user categories go to pending review; super admin bypasses review
+    const isSuperAdmin = !!req.user.is_super_admin
     const isPublicCat = is_public ? 1 : 0
-    const catReviewStatus = isPublicCat ? 'pending' : 'approved'
+    const catReviewStatus = isSuperAdmin ? 'approved' : (isPublicCat ? 'pending' : 'approved')
 
     await pool.query(
       'INSERT INTO categories (id, label, icon, sort_order, user_id, is_public, review_status) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -615,16 +616,21 @@ router.put('/my/categories/:id', requireAuth, checkCustomization, async (req, re
     if (is_public !== undefined) {
       updates.push('is_public = ?')
       params.push(is_public ? 1 : 0)
-      if (is_public) {
+      // Super admin & system categories skip review (auto-approved)
+      const skipReview = req.user.is_super_admin || own[0].user_id === null
+      if (is_public && !skipReview) {
         // Making public → enter review queue (or re-enter if rejected)
         updates.push("review_status = 'pending'", 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
       } else {
-        // Making private → auto-approved, no review needed
+        // Private, super admin, or system → auto-approved
         updates.push("review_status = 'approved'", 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
       }
     } else if (currentStatus === 'rejected') {
       // Editing a rejected category without toggling visibility → re-enter review
-      updates.push("review_status = 'pending'", 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
+      // Super admin & system categories skip review
+      const status = (req.user.is_super_admin || own[0].user_id === null) ? 'approved' : 'pending'
+      updates.push('review_status = ?', 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
+      params.push(status)
     }
 
     if (updates.length === 0) {
@@ -766,11 +772,12 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
       [actualId, title, description, url, icon, JSON.stringify(tags), actualCategoryId, sortOrder, actualUserId, is_public ? 1 : 0, reviewStatus],
     )
 
-    // If link is public, ensure category enters public review (if not already approved public)
+    // If link is public, ensure category becomes public (skip review for super admin)
     if (isPublic) {
+      const catStatus = isSuperAdmin ? 'approved' : 'pending'
       await pool.query(
-        "UPDATE categories SET is_public = 1, review_status = 'pending', review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public = 0",
-        [actualCategoryId]
+        `UPDATE categories SET is_public = 1, review_status = ?, review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public = 0`,
+        [catStatus, actualCategoryId]
       )
     }
 
@@ -860,20 +867,23 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
     if (is_public !== undefined) {
       updates.push('is_public = ?')
       params.push(is_public ? 1 : 0)
-      // When user toggles visibility: public links need review, private links are auto-approved
-      if (is_public) {
+      // Super admin & system links skip review (auto-approved)
+      const skipReview = req.user.is_super_admin || own[0].user_id === null
+      if (is_public && !skipReview) {
         // Changing to public → re-enter review queue, clear previous review data
         updates.push('review_status = ?', 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
         params.push('pending')
       } else {
-        // Changing to private → no review needed
+        // Private, super admin, or system → auto-approved
         updates.push('review_status = ?')
         params.push('approved')
       }
     } else if (currentStatus === 'rejected') {
       // Editing a rejected link (without toggling visibility) → re-enter review
+      // Super admin & system links skip review
+      const status = (req.user.is_super_admin || own[0].user_id === null) ? 'approved' : 'pending'
       updates.push('review_status = ?', 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
-      params.push('pending')
+      params.push(status)
     }
     if (category_id !== undefined) {
       // Resolve category_id — try user-prefixed version first (for user-owned categories)
@@ -937,10 +947,12 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
       }
 
       // 2) New category: auto-public if link became public or moved here as public
+      // Super admin & system links skip review
       if (finalIsPublic && (!oldIsPublic || categoryChanged)) {
+        const catStatus = (req.user.is_super_admin || own[0].user_id === null) ? 'approved' : 'pending'
         await pool.query(
-          "UPDATE categories SET is_public = 1, review_status = 'pending', review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public = 0",
-          [finalCategoryId]
+          `UPDATE categories SET is_public = 1, review_status = ?, review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public = 0`,
+          [catStatus, finalCategoryId]
         )
       }
     }
