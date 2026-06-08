@@ -4,49 +4,119 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { execSync } from 'child_process'
 import { config } from './env.js'
+import { runMigrations } from './migrate.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
+
+/**
+ * WSL2 IP 自动检测（Windows）
+ * ─────────────────────────────
+ * 当 DB_HOST 为 localhost/127.0.0.1 时，检测 WSL2 虚拟机的实际 IP。
+ * 适用场景：MySQL 运行在 WSL2 中，Node.js 运行在 Windows 上。
+ */
+function getEffectiveHost(host) {
+  if (process.platform !== 'win32') return host
+  if (host !== 'localhost' && host !== '127.0.0.1') return host
+  try {
+    const result = execSync('wsl ip addr show eth0', {
+      timeout: 5000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    const text = result.toString()
+    const match = text.match(/inet\s+(\d+\.\d+\.\d+\.\d+)/)
+    if (match) {
+      console.log(`  ℹ WSL2 detected at ${match[1]} (replacing ${host})`)
+      return match[1]
+    }
+  } catch {
+    // Not WSL or WSL not available — use original host
+  }
+  return host
+}
+
+/**
+ * 提供有针对性的错误诊断（常见连接失败场景）。
+ */
+function diagnoseError(err) {
+  if (err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN') {
+    return '无法解析数据库主机地址：请检查 DB_HOST 是否正确，或 MySQL 是否已启动'
+  }
+  if (err.code === 'ECONNREFUSED') {
+    return `无法连接到数据库 ${config.db.host}:${config.db.port}：请确认 MySQL 已启动且端口正确`
+  }
+  if (err.code === 'ETIMEDOUT') {
+    return `连接数据库超时：端口 ${config.db.port} 可能被防火墙拦截，或 MySQL 绑定地址不对`
+  }
+  if (err.code === 'ER_ACCESS_DENIED_ERROR') {
+    return `数据库认证失败：用户名/密码不正确 (user: ${config.db.user})`
+  }
+  if (err.code === 'ER_DBACCESS_DENIED_ERROR') {
+    return `数据库访问被拒绝：用户 ${config.db.user} 没有 CREATE DATABASE 权限`
+  }
+  return null
+}
 
 async function main() {
   const password = config.db.password
   if (!password) {
-    console.error('ERROR: DB_PASSWORD not set. Create a .env file or set environment variable.')
+    console.error('❌ DB_PASSWORD not set. Create a .env file or set environment variable.')
     process.exit(1)
   }
 
-  const host = config.db.host
+  const host = getEffectiveHost(config.db.host)
+  const dbName = config.db.database
 
   console.log(`Connecting to MySQL at ${host}:${config.db.port}...`)
 
-  const conn = await mysql.createConnection({
-    host,
-    port: config.db.port,
-    user: config.db.user,
-    password,
-    multipleStatements: true,
-  })
+  let conn
+  try {
+    conn = await mysql.createConnection({
+      host,
+      port: config.db.port,
+      user: config.db.user,
+      password,
+      multipleStatements: true,
+    })
+  } catch (err) {
+    console.error('❌ Database connection failed:', err.message)
+    const hint = diagnoseError(err)
+    if (hint) console.error(`   💡 ${hint}`)
+    process.exit(1)
+  }
 
   console.log('✓ Connected to MySQL')
 
-  const dbName = config.db.database
+  // ── 创建数据库 ──
   console.log(`Creating database \`${dbName}\` (if not exists)...`)
-
-  // 动态创建数据库（名称来自 .env 或环境变量）
-  await conn.query(
-    `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
-  )
+  try {
+    await conn.query(
+      `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+    )
+  } catch (err) {
+    console.error(`❌ Failed to create database \`${dbName}\`:`, err.message)
+    const hint = diagnoseError(err)
+    if (hint) console.error(`   💡 ${hint}`)
+    await conn.end()
+    process.exit(1)
+  }
   console.log(`✓ Database \`${dbName}\` ready`)
 
-  // 选择数据库并建表
   await conn.query(`USE \`${dbName}\``)
 
+  // ── 执行建表脚本 ──
   const schemaPath = resolve(__dirname, 'schema.sql')
   const schema = readFileSync(schemaPath, 'utf-8')
 
-  await conn.query(schema)
+  try {
+    await conn.query(schema)
+  } catch (err) {
+    console.error('❌ Schema creation failed:', err.message)
+    await conn.end()
+    process.exit(1)
+  }
   console.log('✓ Database schema created successfully')
 
-  // Verify tables
+  // ── 验证表 ──
   const [tables] = await conn.query(`SHOW TABLES FROM \`${dbName}\``)
   console.log('Tables created:')
   for (const row of tables) {
@@ -55,24 +125,26 @@ async function main() {
     console.log(`  • ${name} (${count[0].c} rows)`)
   }
 
-  await conn.end()
-
-  // 自动执行增量迁移（确保新装数据库也打上所有补丁）
+  // ── 增量迁移（复用已有连接，不再开子进程）──
   console.log('\n📦 Running incremental migrations...')
   try {
-    execSync('node server/migrate.js', {
-      cwd: resolve(__dirname, '..'),
-      stdio: 'inherit',
-    })
-  } catch {
-    console.error('⚠️  Migrations step failed — check output above.')
+    const applied = await runMigrations(conn)
+    if (applied === 0) {
+      console.log('  (no pending migrations)')
+    }
+  } catch (err) {
+    console.error(`⚠️  Migration failed: ${err.message}`)
+    await conn.end()
     process.exit(1)
   }
 
+  await conn.end()
   console.log('\n✅ Database initialization complete!')
 }
 
 main().catch((err) => {
   console.error('Database initialization failed:', err.message)
+  const hint = diagnoseError(err)
+  if (hint) console.error(`   💡 ${hint}`)
   process.exit(1)
 })
