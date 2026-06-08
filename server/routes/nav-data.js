@@ -547,7 +547,6 @@ router.post('/my/categories', requireAuth, checkCustomization, async (req, res) 
     const sortOrder = maxRow[0]?.next || 0
 
     // Public user categories go to pending review; super admin bypasses review
-    const isSuperAdmin = !!req.user.is_super_admin
     const isPublicCat = is_public ? 1 : 0
     const catReviewStatus = isSuperAdmin ? 'approved' : (isPublicCat ? 'pending' : 'approved')
 
