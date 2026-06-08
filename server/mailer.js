@@ -67,21 +67,23 @@ async function getTransporter() {
   // Return cached transporter if config hasn't changed
   if (transporter) return { transporter, from, siteName }
 
-  if (isProduction && host) {
+  if (host) {
     transporter = nodemailer.createTransport({
       host,
       port,
       secure,
       auth: { user, pass },
+      // Timeouts to avoid hanging on blocked ports (Tencent Cloud etc.)
+      connectionTimeout: 10000,   // 10s to establish TCP connection
+      greetingTimeout: 8000,      // 8s for server greeting
+      socketTimeout: 12000,       // 12s for socket inactivity
     })
-  } else if (host) {
-    // Non-production but SMTP configured — use real transporter
-    transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure,
-      auth: { user, pass },
-    })
+  } else if (isProduction) {
+    // Production MUST have SMTP configured — throw clear error instead of silently logging
+    throw Object.assign(
+      new Error('邮件服务未配置：生产环境必须配置 SMTP（站点设置 → SMTP 或 .env 中设置 SMTP_HOST）。当前邮件未发送。'),
+      { code: 'ESMTP_NOT_CONFIGURED', status: 500 }
+    )
   } else {
     // Dev stub — just logs to console
     transporter = {

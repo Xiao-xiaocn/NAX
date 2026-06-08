@@ -8,6 +8,45 @@ const router = Router()
 
 // ── Helpers ───────────────────────────────────────
 
+/**
+ * Translate nodemailer/SMTP errors into user-friendly Chinese messages.
+ */
+function smtpErrorMessage(err) {
+  const code = err.code || ''
+  const response = err.response || err.message || ''
+  const msg = response.toLowerCase()
+
+  if (code === 'ESMTP_NOT_CONFIGURED') return err.message
+
+  // Authentication failures (wrong password, no auth code, account locked)
+  if (code === 'EAUTH' || /535|auth|login fail|invalid login/i.test(msg)) {
+    if (/account.*abnormal|service.*not open|登录|账号异常/i.test(msg)) {
+      return '邮箱账号异常或SMTP服务未开启，请登录邮箱开启SMTP服务并获取授权码'
+    }
+    if (/password|incorrect/i.test(msg)) {
+      return 'SMTP密码错误，请使用邮箱授权码（非登录密码）'
+    }
+    if (/frequency|频繁/i.test(msg)) {
+      return '登录频率过高，请稍后再试'
+    }
+    return 'SMTP认证失败，请检查授权码和SMTP服务是否已开启'
+  }
+
+  // Connection failures (port blocked, wrong host, DNS)
+  if (code === 'ECONNECTION' || code === 'ETIMEDOUT' || code === 'ESOCKET' ||
+      /connect|timeout|socket|dns|refused/i.test(msg)) {
+    return '无法连接邮件服务器：端口可能被云服务商封禁（尝试 465 端口），或检查 SMTP 主机地址'
+  }
+
+  // Certificate errors
+  if (/certificate|ssl|tls/i.test(msg)) {
+    return '邮件服务器 SSL/TLS 证书验证失败，检查端口和加密设置'
+  }
+
+  // Fallback: include the original error code + response
+  return `${code}: ${response}`.trim().replace(/: $/, '') || '未知邮件发送错误'
+}
+
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex')
   const hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex')
@@ -306,13 +345,20 @@ router.post('/send-code', async (req, res) => {
 
     const code = generateCode()
 
+    // Send email FIRST — if SMTP fails, don't waste the code
+    try {
+      await sendVerificationEmail(umail, code, 'register')
+    } catch (mailErr) {
+      console.error('[auth/send-code] Mail error:', mailErr.code, mailErr.response || mailErr.message)
+      const mailError = smtpErrorMessage(mailErr)
+      return res.status(500).json({ error: `邮件发送失败：${mailError}` })
+    }
+
     await pool.query(
       `INSERT INTO verification_codes (email, code, type, expires_at)
        VALUES (?, ?, 'register', DATE_ADD(NOW(), INTERVAL 5 MINUTE))`,
       [umail, code],
     )
-
-    await sendVerificationEmail(umail, code, 'register')
 
     res.json({ message: '验证码已发送', cooldown: 60 })
   } catch (err) {
@@ -353,13 +399,20 @@ router.post('/send-reset-code', async (req, res) => {
 
     const code = generateCode()
 
+    // Send email FIRST — if SMTP fails, don't waste the code
+    try {
+      await sendVerificationEmail(umail, code, 'reset')
+    } catch (mailErr) {
+      console.error('[auth/send-reset-code] Mail error:', mailErr.code, mailErr.response || mailErr.message)
+      const mailError = smtpErrorMessage(mailErr)
+      return res.status(500).json({ error: `邮件发送失败：${mailError}` })
+    }
+
     await pool.query(
       `INSERT INTO verification_codes (email, code, type, expires_at)
        VALUES (?, ?, 'reset', DATE_ADD(NOW(), INTERVAL 5 MINUTE))`,
       [umail, code],
     )
-
-    await sendVerificationEmail(umail, code, 'reset')
 
     res.json({ message: '验证码已发送', cooldown: 60 })
   } catch (err) {
