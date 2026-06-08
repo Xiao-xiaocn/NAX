@@ -296,6 +296,15 @@ body {
   background: var(--text-muted);
 }
 
+/* Hide scrollbar for horizontally scrollable tabs on mobile */
+.no-scrollbar {
+  -ms-overflow-style: none;  /* IE/Edge */
+  scrollbar-width: none;     /* Firefox */
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;             /* Chrome/Safari */
+}
+
 /* ============================================
    Focus Ring
    ============================================ */

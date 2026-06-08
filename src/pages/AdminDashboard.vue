@@ -533,12 +533,15 @@ onMounted(fetchAll)
       </div>
 
       <!-- ── Tab Navigation ── -->
-      <div class="flex items-center gap-1 p-1 rounded-xl w-fit" :style="{ backgroundColor: 'var(--bg-badge)' }">
+      <div
+        class="flex items-center gap-1 p-1 rounded-xl overflow-x-auto flex-nowrap max-w-full no-scrollbar -mx-2 px-2"
+        :style="{ backgroundColor: 'var(--bg-badge)', WebkitOverflowScrolling: 'touch' }"
+      >
         <button
           v-for="tab in tabs"
           :key="tab.id"
           @click="activeTab = tab.id"
-          class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer"
+          class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
           :style="{
             backgroundColor: activeTab === tab.id ? 'var(--bg-card)' : 'transparent',
             color: activeTab === tab.id ? 'var(--text-primary)' : 'var(--text-muted)',
