@@ -13,10 +13,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
  * ─────────────────────────────
  * 当 DB_HOST 为 localhost/127.0.0.1 时，检测 WSL2 虚拟机的实际 IP。
  * 适用场景：MySQL 运行在 WSL2 中，Node.js 运行在 Windows 上。
+ * 仅在原始 host 连接失败时才尝试 WSL2，避免 MySQL 就在 Windows 上时误判。
  */
-function getEffectiveHost(host) {
-  if (process.platform !== 'win32') return host
-  if (host !== 'localhost' && host !== '127.0.0.1') return host
+function getWslHost() {
+  if (process.platform !== 'win32') return null
   try {
     const result = execSync('wsl ip addr show eth0', {
       timeout: 5000,
@@ -24,14 +24,11 @@ function getEffectiveHost(host) {
     })
     const text = result.toString()
     const match = text.match(/inet\s+(\d+\.\d+\.\d+\.\d+)/)
-    if (match) {
-      console.log(`  ℹ WSL2 detected at ${match[1]} (replacing ${host})`)
-      return match[1]
-    }
+    if (match) return match[1]
   } catch {
-    // Not WSL or WSL not available — use original host
+    // Not WSL or WSL not available
   }
-  return host
+  return null
 }
 
 /**
@@ -63,25 +60,53 @@ async function main() {
     process.exit(1)
   }
 
-  const host = getEffectiveHost(config.db.host)
+  const originalHost = config.db.host
   const dbName = config.db.database
+  const isLocalhost = originalHost === 'localhost' || originalHost === '127.0.0.1'
 
-  console.log(`Connecting to MySQL at ${host}:${config.db.port}...`)
-
+  let host = originalHost
   let conn
-  try {
-    conn = await mysql.createConnection({
-      host,
+
+  // ── 连接（先试原始 host，失败则尝试 WSL2 探活）──
+  const tryConnect = async (hostToTry) => {
+    console.log(`Connecting to MySQL at ${hostToTry}:${config.db.port}...`)
+    return await mysql.createConnection({
+      host: hostToTry,
       port: config.db.port,
       user: config.db.user,
       password,
       multipleStatements: true,
     })
+  }
+
+  try {
+    conn = await tryConnect(originalHost)
   } catch (err) {
-    console.error('❌ Database connection failed:', err.message)
-    const hint = diagnoseError(err)
-    if (hint) console.error(`   💡 ${hint}`)
-    process.exit(1)
+    if (isLocalhost && err.code === 'ECONNREFUSED') {
+      const wslHost = getWslHost()
+      if (wslHost) {
+        console.log(`  ℹ WSL2 detected at ${wslHost}, trying as fallback...`)
+        try {
+          conn = await tryConnect(wslHost)
+          host = wslHost
+        } catch (wslErr) {
+          console.error('❌ Database connection failed (both host and WSL2):', wslErr.message)
+          const hint = diagnoseError(wslErr)
+          if (hint) console.error(`   💡 ${hint}`)
+          process.exit(1)
+        }
+      } else {
+        console.error('❌ Database connection failed:', err.message)
+        const hint = diagnoseError(err)
+        if (hint) console.error(`   💡 ${hint}`)
+        process.exit(1)
+      }
+    } else {
+      console.error('❌ Database connection failed:', err.message)
+      const hint = diagnoseError(err)
+      if (hint) console.error(`   💡 ${hint}`)
+      process.exit(1)
+    }
   }
 
   console.log('✓ Connected to MySQL')
