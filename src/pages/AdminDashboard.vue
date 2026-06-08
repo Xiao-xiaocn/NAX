@@ -1244,14 +1244,8 @@ onMounted(fetchAll)
               </label>
             </div>
           </div>
-        </div>
-
-        <!-- SMTP Test -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🧪 测试邮件发送</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">修改 SMTP 配置后，先保存设置，再点击按钮发送测试邮件到自己的邮箱。</p>
-          <div class="flex items-center gap-3">
+          <!-- Test button inline -->
+          <div class="flex items-center gap-3 pt-2">
             <button
               @click="sendTestEmail"
               :disabled="smtpTestSending"
@@ -1262,16 +1256,11 @@ onMounted(fetchAll)
               <Loader2 v-else :size="12" :stroke-width="2" class="animate-spin" />
               {{ smtpTestSending ? '发送中...' : '发送测试邮件给自己' }}
             </button>
-          </div>
-          <div
-            v-if="smtpTestResult"
-            class="text-xs px-3 py-2.5 rounded-lg font-semibold"
-            :style="{
-              backgroundColor: smtpTestOk ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)',
-              color: smtpTestOk ? '#22C55E' : '#EF4444',
-            }"
-          >
-            {{ smtpTestResult }}
+            <span
+              v-if="smtpTestResult"
+              class="text-xs font-semibold"
+              :style="{ color: smtpTestOk ? '#22C55E' : '#EF4444' }"
+            >{{ smtpTestResult }}</span>
           </div>
         </div>
 
