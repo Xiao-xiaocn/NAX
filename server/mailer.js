@@ -46,7 +46,7 @@ export function resetTransporter() {
  * Get (or create) the mail transporter.
  * Reads SMTP config from DB first, then env vars as fallback.
  */
-async function getTransporter() {
+export async function getTransporter() {
   // Load DB settings (cached until reset)
   if (cachedSettings === null) {
     cachedSettings = await loadDBSettings()

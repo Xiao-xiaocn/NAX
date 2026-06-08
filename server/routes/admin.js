@@ -701,14 +701,18 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
 
 router.post('/settings/test-email', requireSuperAdmin, async (req, res) => {
   try {
-    // Use current user's email — the button is "send to myself"
-    const targetEmail = req.user?.email
+    // Reset cached transporter so it picks up any newly-saved settings
+    const { resetTransporter, getTransporter, sendVerificationEmail } = await import('../mailer.js')
+    resetTransporter()
 
-    if (!targetEmail) {
-      return res.status(400).json({ error: '无法获取当前用户邮箱' })
+    const { from } = await getTransporter()
+    // Extract email from "Name <email>" format
+    const emailMatch = from.match(/<([^>]+)>/)
+    const targetEmail = emailMatch ? emailMatch[1] : from
+
+    if (!targetEmail || !targetEmail.includes('@')) {
+      return res.status(400).json({ error: '无法获取发件人邮箱，请先填写 SMTP 用户名或发件人地址' })
     }
-
-    const { sendVerificationEmail } = await import('../mailer.js')
 
     await sendVerificationEmail(targetEmail, '000000', 'test')
 
