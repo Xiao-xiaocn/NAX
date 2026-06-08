@@ -630,10 +630,14 @@ router.put('/my/categories/:id', requireAuth, checkCustomization, async (req, re
     if (updates.length === 0) {
       return res.status(400).json({ error: '无更新字段' })
     }
-    params.push(id, req.user.id)
+    const isSystemCategory = own[0].user_id === null
+    params.push(id)
+    if (!isSystemCategory) {
+      params.push(req.user.id)
+    }
 
     const [result] = await pool.query(
-      `UPDATE categories SET ${updates.join(', ')} WHERE id = ? AND user_id = ?`,
+      `UPDATE categories SET ${updates.join(', ')} WHERE id = ?${isSystemCategory ? '' : ' AND user_id = ?'}`,
       params,
     )
     if (result.affectedRows === 0) {
@@ -903,10 +907,14 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
     if (updates.length === 0) {
       return res.status(400).json({ error: '无更新字段' })
     }
-    params.push(id, req.user.id)
+    const isSystemLink = own[0].user_id === null
+    params.push(id)
+    if (!isSystemLink) {
+      params.push(req.user.id)
+    }
 
     const [result] = await pool.query(
-      `UPDATE nav_links SET ${updates.join(', ')} WHERE id = ? AND user_id = ?`,
+      `UPDATE nav_links SET ${updates.join(', ')} WHERE id = ?${isSystemLink ? '' : ' AND user_id = ?'}`,
       params,
     )
     if (result.affectedRows === 0) {
