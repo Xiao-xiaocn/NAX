@@ -114,8 +114,33 @@ async function getTransporter() {
  */
 export async function sendVerificationEmail(email, code, type = 'register') {
   const { transporter: t, from, siteName } = await getTransporter()
-  const label = type === 'register' ? '注册' : '密码重置'
-  const action = type === 'register' ? '完成账户注册' : '重置您的密码'
+  const label = type === 'register' ? '注册' : type === 'reset' ? '密码重置' : 'SMTP 配置测试'
+  const action = type === 'register' ? '完成账户注册' : type === 'reset' ? '重置您的密码' : '验证 SMTP 邮件服务配置'
+  const isTest = type === 'test'
+
+  const codeBox = isTest
+    ? `<table width="100%" cellpadding="0" cellspacing="0">
+            <tr>
+              <td align="center" style="padding:24px 20px;background-color:rgba(34,197,94,0.08);border-radius:10px;border:1px solid rgba(34,197,94,0.2);">
+                <span style="font-size:40px;line-height:1;">✅</span>
+                <p style="margin:12px 0 0;font-size:16px;font-weight:700;color:#22C55E;">邮件服务配置成功！</p>
+                <p style="margin:8px 0 0;font-size:12px;color:#71717A;">如果您收到此邮件，说明 SMTP 配置正确，邮件发送功能正常工作。</p>
+              </td>
+            </tr>
+          </table>`
+    : `<table width="100%" cellpadding="0" cellspacing="0">
+              <tr>
+                <td align="center" style="padding:20px;background-color:#0F0F12;border-radius:10px;border:1px solid #27272A;">
+                  <span style="font-size:32px;font-weight:800;color:#22C55E;letter-spacing:0.2em;font-family:'SF Mono',Consolas,monospace;">
+                    ${code}
+                  </span>
+                </td>
+              </tr>
+            </table>`
+
+  const footerNote = isTest
+    ? '这是一封由管理员手动发送的 SMTP 配置测试邮件。'
+    : '验证码5分钟内有效。如非本人操作，请忽略此邮件。'
 
   const html = `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -134,22 +159,13 @@ export async function sendVerificationEmail(email, code, type = 'register') {
         <!-- Body -->
         <tr>
           <td style="padding:0 40px 32px;">
-            <p style="margin:0 0 16px;font-size:16px;font-weight:600;color:#E5E5E5;">${label}验证码</p>
+            <p style="margin:0 0 16px;font-size:16px;font-weight:600;color:#E5E5E5;">${label}${isTest ? '' : '验证码'}</p>
             <p style="margin:0 0 24px;font-size:14px;color:#A1A1AA;line-height:1.6;">
-              您正在${action}。请输入以下6位验证码完成验证：
+              您正在${action}。${isTest ? '' : '请输入以下6位验证码完成验证：'}
             </p>
-            <!-- Code box -->
-            <table width="100%" cellpadding="0" cellspacing="0">
-              <tr>
-                <td align="center" style="padding:20px;background-color:#0F0F12;border-radius:10px;border:1px solid #27272A;">
-                  <span style="font-size:32px;font-weight:800;color:#22C55E;letter-spacing:0.2em;font-family:'SF Mono',Consolas,monospace;">
-                    ${code}
-                  </span>
-                </td>
-              </tr>
-            </table>
+            ${codeBox}
             <p style="margin:24px 0 0;font-size:12px;color:#71717A;line-height:1.5;">
-              验证码5分钟内有效。如非本人操作，请忽略此邮件。
+              ${footerNote}
             </p>
           </td>
         </tr>

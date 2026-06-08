@@ -6,7 +6,7 @@ import {
   Trash2, Shield, ShieldCheck, Crown, BarChart3, Calendar,
   RefreshCw, Search, Loader2, AlertTriangle, Layout,
   Save, EyeOff, Globe2, Lock, Settings, Bot, Check,
-  Mail, Server, UserPlus, UserX, UserCog,
+  Mail, Server, UserPlus, UserX, UserCog, Send,
 } from '@lucide/vue'
 import NavEditorTab from '../components/admin/NavEditorTab.vue'
 import LinkReviewTab from '../components/admin/LinkReviewTab.vue'
@@ -126,6 +126,10 @@ const smtpSecure = ref(false)
 const smtpUser = ref('')
 const smtpPass = ref('')
 const smtpFrom = ref('')
+const smtpTestEmail = ref('')
+const smtpTestSending = ref(false)
+const smtpTestResult = ref('')
+const smtpTestOk = ref(false)
 const savingSettings = ref(false)
 const settingsToast = ref('')
 
@@ -278,6 +282,42 @@ async function saveAllSettings() {
     settingsToast.value = '保存失败: ' + err.message
   } finally {
     savingSettings.value = false
+  }
+}
+
+async function sendTestEmail() {
+  const email = (smtpTestEmail.value || '').trim()
+  if (!email) {
+    smtpTestResult.value = '请输入测试邮箱地址'
+    smtpTestOk.value = false
+    return
+  }
+  smtpTestSending.value = true
+  smtpTestResult.value = ''
+  try {
+    const token = localStorage.getItem('nax-session')
+    const s = token ? JSON.parse(token) : null
+    const res = await fetch('/api/admin/settings/test-email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(s?.token ? { Authorization: `Bearer ${s.token}` } : {}),
+      },
+      body: JSON.stringify({ to: email }),
+    })
+    const data = await res.json()
+    if (res.ok) {
+      smtpTestResult.value = data.message
+      smtpTestOk.value = true
+    } else {
+      smtpTestResult.value = data.error || '发送失败'
+      smtpTestOk.value = false
+    }
+  } catch (err) {
+    smtpTestResult.value = '请求失败: ' + err.message
+    smtpTestOk.value = false
+  } finally {
+    smtpTestSending.value = false
   }
 }
 
@@ -1211,6 +1251,46 @@ onMounted(fetchAll)
                 <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">使用 SSL/TLS 加密连接 (secure)</span>
               </label>
             </div>
+          </div>
+        </div>
+
+        <!-- SMTP Test -->
+        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🧪 测试邮件发送</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">修改 SMTP 配置后，先保存设置，再发送测试邮件验证配置是否正确。</p>
+          <div class="flex items-center gap-3 flex-wrap">
+            <div class="flex items-center gap-2 px-3 py-2 rounded-lg border flex-1 min-w-[200px]"
+              :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }">
+              <Mail :size="13" :stroke-width="1.5" :color="'var(--text-muted)'" />
+              <input
+                v-model="smtpTestEmail"
+                type="text"
+                placeholder="输入接收测试邮件的邮箱地址"
+                class="flex-1 bg-transparent outline-none text-xs"
+                :style="{ color: 'var(--text-primary)' }"
+              />
+            </div>
+            <button
+              @click="sendTestEmail"
+              :disabled="smtpTestSending"
+              class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
+              :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+            >
+              <Send v-if="!smtpTestSending" :size="12" :stroke-width="2" />
+              <Loader2 v-else :size="12" :stroke-width="2" class="animate-spin" />
+              {{ smtpTestSending ? '发送中...' : '发送测试邮件' }}
+            </button>
+          </div>
+          <div
+            v-if="smtpTestResult"
+            class="text-xs px-3 py-2.5 rounded-lg font-semibold"
+            :style="{
+              backgroundColor: smtpTestOk ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)',
+              color: smtpTestOk ? '#22C55E' : '#EF4444',
+            }"
+          >
+            {{ smtpTestResult }}
           </div>
         </div>
 

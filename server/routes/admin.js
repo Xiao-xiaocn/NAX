@@ -697,6 +697,40 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
   }
 })
 
+// ── POST /api/admin/settings/test-email ─────────────
+
+router.post('/settings/test-email', requireSuperAdmin, async (req, res) => {
+  try {
+    const { to } = req.body
+    const targetEmail = (to || '').trim()
+
+    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      return res.status(400).json({ error: '请输入有效的测试邮箱地址' })
+    }
+
+    const { sendVerificationEmail } = await import('../mailer.js')
+
+    // Send a test email (type 'test' — different wording in the email)
+    await sendVerificationEmail(targetEmail, '000000', 'test')
+
+    res.json({ message: `测试邮件已发送至 ${targetEmail}，请检查收件箱` })
+  } catch (err) {
+    console.error('[admin/test-email]', err)
+    const code = err.code || ''
+    const response = err.response || err.message || ''
+    if (code === 'ESMTP_NOT_CONFIGURED') {
+      return res.status(500).json({ error: err.message })
+    }
+    if (code === 'EAUTH' || /535|auth|login fail/i.test(response)) {
+      return res.status(500).json({ error: `SMTP认证失败：${response}` })
+    }
+    if (code === 'ECONNECTION' || code === 'ETIMEDOUT' || /connect|timeout|socket/i.test(response)) {
+      return res.status(500).json({ error: `无法连接邮件服务器：${response}` })
+    }
+    res.status(500).json({ error: `邮件发送失败：${response || err.message}` })
+  }
+})
+
 // ── Helpers ───────────────────────────────────────
 
 /**
