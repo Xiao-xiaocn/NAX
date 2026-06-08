@@ -685,16 +685,6 @@ onMounted(fetchAll)
                   stroke-linejoin="round"
                   vector-effect="non-scaling-stroke"
                 />
-                <!-- Data dots -->
-                <circle
-                  v-for="(day, i) in dailyTimeline"
-                  :key="'dot'+i"
-                  :cx="i"
-                  :cy="(chartData.yMax - day.count).toFixed(2)"
-                  r="0.35"
-                  fill="var(--accent)"
-                  vector-effect="non-scaling-stroke"
-                />
               </svg>
               <!-- Value labels floating above data points -->
               <div class="absolute inset-0 pointer-events-none">
