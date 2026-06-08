@@ -688,20 +688,20 @@ onMounted(fetchAll)
               </svg>
               <!-- Value labels -->
               <div class="absolute inset-0 pointer-events-none">
-                <div class="flex items-end h-full gap-1.5 sm:gap-2 px-0">
-                  <div
-                    v-for="(day, i) in dailyTimeline"
-                    :key="'vallabel'+i"
-                    class="flex-1 flex justify-center"
-                    :style="{
-                      paddingBottom: ((day.count - chartData.yMin) / (chartData.yRange || 1) * 100).toFixed(2) + '%',
-                    }"
-                  >
-                    <span
-                      class="text-[10px] font-mono font-bold tabular-nums leading-none"
-                      :style="{ color: i === dailyTimeline.length - 1 ? 'var(--accent)' : 'var(--text-muted)' }"
-                    >{{ day.count }}</span>
-                  </div>
+                <div
+                  v-for="(day, i) in dailyTimeline"
+                  :key="'vallabel'+i"
+                  class="absolute flex justify-center"
+                  :style="{
+                    left: (i / dailyTimeline.length * 100) + '%',
+                    width: (100 / dailyTimeline.length) + '%',
+                    bottom: ((day.count - chartData.yMin) / (chartData.yRange || 1) * 100).toFixed(2) + '%',
+                  }"
+                >
+                  <span
+                    class="text-[10px] font-mono font-bold tabular-nums leading-none"
+                    :style="{ color: i === dailyTimeline.length - 1 ? 'var(--accent)' : 'var(--text-muted)' }"
+                  >{{ day.count }}</span>
                 </div>
               </div>
             </div>
