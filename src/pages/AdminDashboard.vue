@@ -121,8 +121,8 @@ function setFaviconPriority(sourceId) {
 
 const faviconSourceLabels = { google: 'Google API', direct: '源站 Direct', 'favicon-im': 'Favicon.im' }
 const smtpHost = ref('')
-const smtpPort = ref('587')
-const smtpSecure = ref(false)
+const smtpPort = ref('')
+const smtpSecure = ref(true)
 const smtpUser = ref('')
 const smtpPass = ref('')
 const smtpFrom = ref('')
@@ -209,7 +209,7 @@ async function fetchAll() {
         try { faviconPriority.value = JSON.parse(s.favicon_priority) } catch {}
       }
       smtpHost.value = s.smtp_host || ''
-      smtpPort.value = s.smtp_port || '587'
+      smtpPort.value = s.smtp_port || ''
       smtpSecure.value = s.smtp_secure === 'true'
       smtpUser.value = s.smtp_user || ''
       smtpPass.value = s.smtp_pass || ''
@@ -1202,14 +1202,14 @@ onMounted(fetchAll)
                 <div class="absolute inset-y-0 left-3 flex items-center pointer-events-none">
                   <Server :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" />
                 </div>
-                <input v-model="smtpHost" type="text" placeholder="smtp.example.com"
+                <input v-model="smtpHost" type="text" autocomplete="new-password" placeholder="smtp.example.com"
                   class="w-full pl-8 pr-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                   :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
               </div>
             </div>
             <div class="space-y-1.5">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">端口</label>
-              <input v-model="smtpPort" type="text" placeholder="587"
+              <input v-model="smtpPort" type="text" autocomplete="new-password" placeholder="465"
                 class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                 :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
             </div>
@@ -1219,20 +1219,20 @@ onMounted(fetchAll)
                 <div class="absolute inset-y-0 left-3 flex items-center pointer-events-none">
                   <Mail :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" />
                 </div>
-                <input v-model="smtpUser" type="text" placeholder="user@example.com"
+                <input v-model="smtpUser" type="text" autocomplete="new-password" placeholder="user@example.com"
                   class="w-full pl-8 pr-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                   :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
               </div>
             </div>
             <div class="space-y-1.5">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">密码</label>
-              <input v-model="smtpPass" type="password" placeholder="SMTP 授权密码"
+              <input v-model="smtpPass" type="password" autocomplete="new-password" placeholder="SMTP 授权密码"
                 class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                 :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
             </div>
             <div class="space-y-1.5 sm:col-span-2">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">发件人地址</label>
-              <input v-model="smtpFrom" type="text" placeholder='noreply@example.com'
+              <input v-model="smtpFrom" type="text" autocomplete="new-password" placeholder='noreply@example.com'
                 class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                 :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
               <p class="text-[10px] mt-1" :style="{ color: 'var(--text-muted)' }">留空则自动使用SMTP用户名作为发件人地址</p>
