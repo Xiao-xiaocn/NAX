@@ -38,6 +38,31 @@ app.use(cors({
 
 app.use(express.json())
 
+// ── CSRF 纵深防护：校验状态变更请求的 Origin 头 ──
+// Bearer token 架构已从根本免疫传统 CSRF，此中间件作为低成本的第二层防线。
+// 仅检查浏览器发起的跨域 POST/PUT/DELETE/PATCH 请求。
+const MUTATION_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH'])
+app.use((req, res, next) => {
+  if (!MUTATION_METHODS.has(req.method)) return next()
+
+  const origin = req.headers.origin
+  // 没有 Origin 头的请求（同源、非浏览器客户端如 curl）→ 放行
+  if (!origin) return next()
+
+  // 检查 Origin 是否在白名单中
+  const allowed = corsOrigins.some(o => {
+    if (typeof o === 'string') return o === origin
+    if (o instanceof RegExp) return o.test(origin)
+    return false
+  })
+  if (!allowed) {
+    console.warn(`[csrf] 拦截来自非法来源的 ${req.method} 请求: origin=${origin}`)
+    return res.status(403).json({ error: '请求来源不被允许' })
+  }
+
+  next()
+})
+
 // Request logging
 app.use((req, _res, next) => {
   const ts = new Date().toISOString().slice(11, 19)
