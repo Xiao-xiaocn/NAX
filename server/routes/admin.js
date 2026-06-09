@@ -666,7 +666,7 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
     if (smtp_port !== undefined) updates.push(['smtp_port', String(smtp_port)])
     if (smtp_secure !== undefined) updates.push(['smtp_secure', smtp_secure ? 'true' : 'false'])
     if (smtp_user !== undefined) updates.push(['smtp_user', smtp_user])
-    if (smtp_pass !== undefined) updates.push(['smtp_pass', smtp_pass])
+    if (smtp_pass !== undefined && smtp_pass !== '') updates.push(['smtp_pass', smtp_pass])
     if (smtp_from !== undefined) updates.push(['smtp_from', smtp_from])
 
     for (const [key, value] of updates) {

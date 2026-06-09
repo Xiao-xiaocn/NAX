@@ -125,6 +125,7 @@ const smtpPort = ref('')
 const smtpSecure = ref(true)
 const smtpUser = ref('')
 const smtpPass = ref('')
+const smtpPassConfigured = ref(false)
 const smtpFrom = ref('')
 const smtpTestSending = ref(false)
 const smtpTestResult = ref('')
@@ -212,7 +213,13 @@ async function fetchAll() {
       smtpPort.value = s.smtp_port || ''
       smtpSecure.value = s.smtp_secure === 'true'
       smtpUser.value = s.smtp_user || ''
-      smtpPass.value = s.smtp_pass || ''
+      if (s.smtp_pass) {
+        smtpPassConfigured.value = true
+        smtpPass.value = ''
+      } else {
+        smtpPassConfigured.value = false
+        smtpPass.value = ''
+      }
       smtpFrom.value = s.smtp_from || ''
     }
   } catch (err) {
@@ -270,11 +277,15 @@ async function saveAllSettings() {
         smtp_port: smtpPort.value,
         smtp_secure: smtpSecure.value,
         smtp_user: smtpUser.value,
-        smtp_pass: smtpPass.value,
+        smtp_pass: smtpPass.value.trim() || undefined,
         smtp_from: smtpFrom.value,
       }),
     })
     if (!res.ok) throw new Error('保存失败')
+    if (smtpPass.value.trim()) {
+      smtpPassConfigured.value = true
+      smtpPass.value = ''
+    }
     settingsToast.value = '设置已保存'
     setTimeout(() => { settingsToast.value = '' }, 2000)
   } catch (err) {
@@ -1226,7 +1237,7 @@ onMounted(fetchAll)
             </div>
             <div class="space-y-1.5">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">密码</label>
-              <input v-model="smtpPass" type="password" autocomplete="new-password" placeholder="SMTP 授权密码"
+              <input v-model="smtpPass" type="password" autocomplete="new-password" :placeholder="smtpPassConfigured ? '•••••••• (已配置，留空不变)' : 'SMTP 授权密码'"
                 class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                 :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
             </div>
