@@ -56,6 +56,7 @@ const registerForm = reactive({
 })
 
 const agreedToTerms = ref(false)
+const shakeAgreement = ref(false)
 const codeCooldown = ref(0)
 let cooldownTimer = null
 
@@ -130,6 +131,11 @@ async function handleLogin() {
 // ── Register: send code ────────────────────────
 async function handleSendCode() {
   errorMsg.value = ''
+  if (!agreedToTerms.value) {
+    shakeAgreement.value = true
+    setTimeout(() => { shakeAgreement.value = false }, 500)
+    return
+  }
   const emailErr = validateEmail(registerForm.email)
   if (emailErr) {
     errorMsg.value = emailErr
@@ -619,10 +625,10 @@ const codeCooldownText = computed(() =>
             </div>
 
             <!-- Disclaimer -->
-            <label class="flex items-start gap-2 cursor-pointer select-none">
+            <label class="flex items-start gap-2 cursor-pointer select-none" :class="{ 'animate-shake': shakeAgreement }">
               <input v-model="agreedToTerms" type="checkbox" class="mt-0.5 checkbox-accent shrink-0" />
-              <span class="text-[11px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-                我已阅读并同意<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('terms')">《服务协议》</span>和<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('privacy')">《隐私政策》</span>
+              <span class="text-[11px] leading-relaxed" :style="{ color: shakeAgreement ? '#EF4444' : 'var(--text-muted)' }">
+                我已阅读并同意<span class="font-semibold underline cursor-pointer" :style="{ color: shakeAgreement ? '#EF4444' : 'var(--accent)' }" @click="openLegal('terms')">《服务协议》</span>和<span class="font-semibold underline cursor-pointer" :style="{ color: shakeAgreement ? '#EF4444' : 'var(--accent)' }" @click="openLegal('privacy')">《隐私政策》</span>
               </span>
             </label>
 
@@ -774,9 +780,6 @@ const codeCooldownText = computed(() =>
                     borderColor: 'var(--border-input)',
                   }"
                   @click="handleSendCode"
-                  @mouseenter="(e) => {
-                    if (codeCooldown <= 0 && !isSubmitting) e.target.style.backgroundColor = 'var(--btn-secondary-hover)';
-                  }"
                   @mouseleave="(e) => {
                     e.target.style.backgroundColor = 'var(--btn-secondary-bg)';
                   }"
@@ -825,6 +828,7 @@ const codeCooldownText = computed(() =>
                   }"
                 />
               </div>
+              <p v-if="codeCooldown > 0" class="text-[11px] mt-1" :style="{ color: 'var(--text-muted)' }">如未收到验证码，请检查邮箱的 <strong>垃圾邮件/垃圾箱</strong></p>
             </div>
 
             <!-- Password -->
@@ -928,10 +932,10 @@ const codeCooldownText = computed(() =>
             </div>
 
             <!-- Disclaimer -->
-            <label class="flex items-start gap-2 cursor-pointer select-none">
+            <label class="flex items-start gap-2 cursor-pointer select-none" :class="{ 'animate-shake': shakeAgreement }">
               <input v-model="agreedToTerms" type="checkbox" class="mt-0.5 checkbox-accent shrink-0" />
-              <span class="text-[11px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-                我已阅读并同意<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('terms')">《服务协议》</span>和<span class="font-semibold underline cursor-pointer" :style="{ color: 'var(--accent)' }" @click="openLegal('privacy')">《隐私政策》</span>
+              <span class="text-[11px] leading-relaxed" :style="{ color: shakeAgreement ? '#EF4444' : 'var(--text-muted)' }">
+                我已阅读并同意<span class="font-semibold underline cursor-pointer" :style="{ color: shakeAgreement ? '#EF4444' : 'var(--accent)' }" @click="openLegal('terms')">《服务协议》</span>和<span class="font-semibold underline cursor-pointer" :style="{ color: shakeAgreement ? '#EF4444' : 'var(--accent)' }" @click="openLegal('privacy')">《隐私政策》</span>
               </span>
             </label>
 
@@ -1044,17 +1048,18 @@ const codeCooldownText = computed(() =>
                 >
                   验证码
                 </label>
-                <input
-                  id="forgot-code"
-                  v-model="forgotForm.code"
-                  type="text"
-                  inputmode="numeric"
-                  maxlength="6"
-                  autocomplete="one-time-code"
-                  placeholder="6位数字验证码"
-                  :disabled="isSubmitting"
-                  class="w-full px-4 py-2.5 text-sm font-mono font-bold text-center tracking-[0.3em] border transition-all duration-300 outline-none disabled:opacity-50"
-                  :style="{
+                <div class="flex items-center gap-2">
+                  <input
+                    id="forgot-code"
+                    v-model="forgotForm.code"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="6"
+                    autocomplete="one-time-code"
+                    placeholder="6位数字验证码"
+                    :disabled="isSubmitting"
+                    class="flex-1 px-4 py-2.5 text-sm font-mono font-bold text-center tracking-[0.3em] border transition-all duration-300 outline-none disabled:opacity-50"
+                    :style="{
                     backgroundColor: 'var(--bg-input)',
                     color: 'var(--text-primary)',
                     borderColor: 'var(--border-input)',
@@ -1069,7 +1074,22 @@ const codeCooldownText = computed(() =>
                     e.target.style.boxShadow = 'var(--shadow-input)';
                   }"
                 />
+                <button
+                  type="button"
+                  :disabled="codeCooldown > 0 || isSubmitting"
+                  class="shrink-0 px-3 py-2.5 text-xs font-bold rounded-[var(--radius-md)] transition-all duration-200 cursor-pointer border disabled:opacity-40 disabled:cursor-not-allowed"
+                  :style="{
+                    backgroundColor: 'var(--btn-secondary-bg)',
+                    color: 'var(--btn-secondary-text)',
+                    borderColor: 'var(--border-input)',
+                  }"
+                  @click="handleForgotSendCode"
+                >
+                  {{ codeCooldownText }}
+                </button>
               </div>
+              <p v-if="codeCooldown > 0" class="text-[11px] mt-1" :style="{ color: 'var(--text-muted)' }">如未收到验证码，请检查邮箱的 <strong>垃圾邮件/垃圾箱</strong></p>
+            </div>
 
               <div class="space-y-1.5">
                 <label
@@ -1221,5 +1241,16 @@ const codeCooldownText = computed(() =>
 .modal-leave-to > :last-child {
   transform: scale(0.95) translateY(10px);
   opacity: 0;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+.animate-shake {
+  animation: shake 0.4s ease;
 }
 </style>

@@ -410,11 +410,10 @@ router.post('/send-reset-code', async (req, res) => {
       return res.json({ message: '验证码已发送', cooldown: 60 })
     }
 
-    // Check if email is registered (silently, to prevent enumeration)
+    // Check if email is registered
     const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [umail])
     if (existing.length === 0) {
-      // Don't reveal that email isn't registered — return same success message
-      return res.json({ message: '验证码已发送', cooldown: 60 })
+      return res.status(400).json({ error: '该邮箱未注册' })
     }
 
     const code = generateCode()
