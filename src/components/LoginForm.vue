@@ -352,7 +352,6 @@ const codeCooldownText = computed(() =>
       <div
         v-if="auth.showModal.value"
         class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
-        @click.self="handleClose"
       >
         <!-- Overlay backdrop -->
         <div
@@ -647,15 +646,15 @@ const codeCooldownText = computed(() =>
               :disabled="isSubmitting || !agreedToTerms"
               class="w-full py-3 px-6 font-bold text-sm uppercase tracking-wider transition-all duration-300 cursor-pointer border select-none flex items-center justify-center gap-2 disabled:cursor-not-allowed rounded-[var(--radius-md)]"
               :style="{
-                backgroundColor: isSubmitting ? 'var(--btn-secondary-bg)' : 'var(--btn-primary-bg)',
+                background: isSubmitting ? 'var(--btn-secondary-bg)' : 'var(--btn-primary-bg)',
                 color: isSubmitting ? 'var(--text-muted)' : 'var(--btn-primary-text)',
                 borderColor: 'transparent',
               }"
               @mouseenter="(e) => {
-                if (!isSubmitting) e.target.style.backgroundColor = 'var(--btn-primary-hover)';
+                if (!isSubmitting) e.target.style.background = 'var(--btn-primary-hover)';
               }"
               @mouseleave="(e) => {
-                if (!isSubmitting) e.target.style.backgroundColor = 'var(--btn-primary-bg)';
+                if (!isSubmitting) e.target.style.background = 'var(--btn-primary-bg)';
               }"
             >
               <Loader2
@@ -956,15 +955,15 @@ const codeCooldownText = computed(() =>
               :disabled="isSubmitting || !agreedToTerms"
               class="w-full py-3 px-6 font-bold text-sm uppercase tracking-wider transition-all duration-300 cursor-pointer border select-none flex items-center justify-center gap-2 disabled:cursor-not-allowed rounded-[var(--radius-md)]"
               :style="{
-                backgroundColor: isSubmitting ? 'var(--btn-secondary-bg)' : 'var(--btn-primary-bg)',
+                background: isSubmitting ? 'var(--btn-secondary-bg)' : 'var(--btn-primary-bg)',
                 color: isSubmitting ? 'var(--text-muted)' : 'var(--btn-primary-text)',
                 borderColor: 'transparent',
               }"
               @mouseenter="(e) => {
-                if (!isSubmitting) e.target.style.backgroundColor = 'var(--btn-primary-hover)';
+                if (!isSubmitting) e.target.style.background = 'var(--btn-primary-hover)';
               }"
               @mouseleave="(e) => {
-                if (!isSubmitting) e.target.style.backgroundColor = 'var(--btn-primary-bg)';
+                if (!isSubmitting) e.target.style.background = 'var(--btn-primary-bg)';
               }"
             >
               <Loader2
@@ -1170,15 +1169,15 @@ const codeCooldownText = computed(() =>
               :disabled="isSubmitting"
               class="w-full py-3 px-6 font-bold text-sm uppercase tracking-wider transition-all duration-300 cursor-pointer border select-none flex items-center justify-center gap-2 disabled:cursor-not-allowed rounded-[var(--radius-md)]"
               :style="{
-                backgroundColor: isSubmitting ? 'var(--btn-secondary-bg)' : 'var(--btn-primary-bg)',
+                background: isSubmitting ? 'var(--btn-secondary-bg)' : 'var(--btn-primary-bg)',
                 color: isSubmitting ? 'var(--text-muted)' : 'var(--btn-primary-text)',
                 borderColor: 'transparent',
               }"
               @mouseenter="(e) => {
-                if (!isSubmitting) e.target.style.backgroundColor = 'var(--btn-primary-hover)';
+                if (!isSubmitting) e.target.style.background = 'var(--btn-primary-hover)';
               }"
               @mouseleave="(e) => {
-                if (!isSubmitting) e.target.style.backgroundColor = 'var(--btn-primary-bg)';
+                if (!isSubmitting) e.target.style.background = 'var(--btn-primary-bg)';
               }"
             >
               <Loader2

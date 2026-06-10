@@ -275,7 +275,7 @@ function openClickDetail(link) {
         <button
           @click="openNewCategory"
           class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200 hover:opacity-85"
-          :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+          :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
         >
           <Plus :size="13" :stroke-width="2" />
           添加分类
@@ -381,7 +381,7 @@ function openClickDetail(link) {
               class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors"
               :style="{
                 backgroundColor: selectedCategoryId === cat.id ? 'var(--bg-badge)' : 'var(--bg-secondary)',
-                color: selectedCategoryId === cat.id ? 'var(--accent)' : 'var(--text-muted)',
+                color: selectedCategoryId === cat.id ? 'var(--text-primary)' : 'var(--text-muted)',
               }"
             >
               <IconRenderer
@@ -469,7 +469,7 @@ function openClickDetail(link) {
             <span
               v-if="selectedCategory"
               class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
-              :style="{ backgroundColor: 'var(--bg-badge)', color: 'var(--accent)' }"
+              :style="{ backgroundColor: 'var(--bg-badge)', color: 'var(--text-primary)' }"
             >
               <IconRenderer
                 :icon="selectedCategory.icon"
@@ -493,7 +493,7 @@ function openClickDetail(link) {
               v-if="selectedCategory"
               @click="openNewLink"
               class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer transition-all duration-200 hover:opacity-85"
-              :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+              :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
             >
               <Plus :size="11" :stroke-width="2.5" />
               添加链接

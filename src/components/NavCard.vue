@@ -660,6 +660,7 @@ onUnmounted(() => {
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-card)',
           boxShadow: 'var(--shadow-card-hover)',
+          backdropFilter: 'blur(16px)',
           ...tooltipStyle,
         }"
         @mouseenter="keepTooltipOpen"

@@ -198,9 +198,8 @@ async function handleSubmit() {
   <Teleport to="body">
     <div
       class="fixed inset-0 z-50 flex items-center justify-center p-4"
-      @click.self="$emit('close')"
     >
-      <div class="fixed inset-0 transition-opacity duration-300" :style="{ backgroundColor: 'rgba(0,0,0,0.5)' }"></div>
+      <div class="fixed inset-0 transition-opacity duration-300" :style="{ backgroundColor: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)' }"></div>
 
       <div
         class="relative w-full max-w-md rounded-[var(--radius-xl)] border shadow-xl animate-scale-in z-10 flex flex-col"
@@ -337,7 +336,7 @@ async function handleSubmit() {
                   :is="currentIconComponent"
                   :size="20"
                   :stroke-width="1.5"
-                  :color="'var(--accent)'"
+                  :color="'var(--text-primary)'"
                 />
               </div>
               <div class="flex-1">
@@ -363,7 +362,7 @@ async function handleSubmit() {
                   :is="iconMap[opt] || Circle"
                   :size="14"
                   :stroke-width="1.5"
-                  :color="icon === opt && !iconUrl ? 'var(--accent)' : 'var(--text-muted)'"
+                  :color="icon === opt && !iconUrl ? 'var(--text-primary)' : 'var(--text-muted)'"
                 />
               </button>
             </div>
@@ -380,7 +379,7 @@ async function handleSubmit() {
             :style="{ backgroundColor: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-text)' }">取消</button>
           <button @click="handleSubmit" :disabled="saving"
             class="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200 disabled:opacity-50"
-            :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }">
+            :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }">
             {{ isEdit ? '保存' : '创建' }}
           </button>
         </div>

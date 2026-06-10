@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, onMounted, computed, inject } from 'vue'
+import { ref, reactive, onMounted, computed, inject, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ArrowLeft, Users, MousePointerClick, Globe, TrendingUp,
@@ -38,7 +38,7 @@ const users = ref([])
 const clicks = ref([])
 const loading = ref(true)
 const error = ref('')
-const activeTab = ref('overview') // overview | nav | users | permissions | clicks
+const activeTab = ref(window.location.hash?.slice(1) || 'overview')
 const enrichLoading = ref(false)
 const enrichMessage = ref('')
 const userSearch = ref('')
@@ -287,7 +287,7 @@ async function saveAllSettings() {
       smtpPass.value = ''
     }
     settingsToast.value = '设置已保存'
-    setTimeout(() => { settingsToast.value = '' }, 2000)
+    window.location.reload()
   } catch (err) {
     settingsToast.value = '保存失败: ' + err.message
   } finally {
@@ -531,7 +531,23 @@ const chartViewBox = computed(() => {
   return `0 0 ${n - 1} ${yRange.toFixed(2)}`
 })
 
-onMounted(fetchAll)
+// Persist active tab in URL hash so page refresh (Vite HMR) restores position
+watch(activeTab, (tab) => {
+  history.replaceState(null, null, `#${tab}`)
+  nextTick(() => {
+    document.getElementById('admin-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+})
+
+onMounted(() => {
+  fetchAll()
+  // If a hash was restored, scroll to tabs after data loads
+  if (window.location.hash) {
+    nextTick(() => {
+      document.getElementById('admin-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }
+})
 </script>
 
 <template>
@@ -601,6 +617,7 @@ onMounted(fetchAll)
 
       <!-- ── Tab Navigation ── -->
       <div
+        id="admin-tabs"
         class="flex items-center gap-1 p-1 rounded-xl overflow-x-auto flex-nowrap max-w-full no-scrollbar -mx-2 px-2"
         :style="{ backgroundColor: 'var(--bg-badge)', WebkitOverflowScrolling: 'touch' }"
       >
@@ -848,7 +865,7 @@ onMounted(fetchAll)
           <div class="flex items-center gap-3">
             <button @click="createUser" :disabled="creatingUser"
               class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
-              :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }">
+              :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }">
               <Loader2 v-if="creatingUser" :size="12" :stroke-width="2" class="animate-spin" />
               <UserPlus v-else :size="12" :stroke-width="2" />
               {{ creatingUser ? '创建中...' : '创建用户' }}
@@ -1261,7 +1278,7 @@ onMounted(fetchAll)
               @click="sendTestEmail"
               :disabled="smtpTestSending"
               class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
-              :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+              :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
             >
               <Send v-if="!smtpTestSending" :size="12" :stroke-width="2" />
               <Loader2 v-else :size="12" :stroke-width="2" class="animate-spin" />
@@ -1279,7 +1296,7 @@ onMounted(fetchAll)
         <div class="flex items-center gap-3">
           <button @click="saveAllSettings" :disabled="savingSettings"
             class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
-            :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }">
+            :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }">
             <Save :size="12" :stroke-width="2" />
             {{ savingSettings ? '保存中...' : '保存所有设置' }}
           </button>
@@ -1293,7 +1310,6 @@ onMounted(fetchAll)
         <div
           v-if="showPermsModal"
           class="fixed inset-0 z-50 flex items-center justify-center p-4"
-          @click.self="closePermsModal"
         >
           <!-- Backdrop -->
           <div class="absolute inset-0 bg-black/40 backdrop-blur-sm"></div>
@@ -1483,7 +1499,7 @@ onMounted(fetchAll)
                 @click="savePerms"
                 :disabled="permsSaving"
                 class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
-                :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+                :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
               >
                 <Save :size="12" :stroke-width="2" />
                 {{ permsSaving ? '保存中...' : '保存' }}

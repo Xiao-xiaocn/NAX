@@ -275,7 +275,7 @@ fetchUsers()
           @click="handleSave"
           :disabled="saving"
           class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50 hover:opacity-85"
-          :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+          :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
         >
           <Save :size="12" :stroke-width="2" />
           {{ saving ? '保存中...' : '保存权限' }}

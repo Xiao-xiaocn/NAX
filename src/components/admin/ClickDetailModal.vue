@@ -60,8 +60,8 @@ watch(() => props.link, fetchDetail, { immediate: true })
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-4" @click.self="emit('close')">
-      <div class="fixed inset-0 transition-opacity duration-300" :style="{ backgroundColor: 'rgba(0,0,0,0.5)' }"></div>
+    <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div class="fixed inset-0 transition-opacity duration-300" :style="{ backgroundColor: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)' }"></div>
 
       <div class="relative w-full max-w-2xl rounded-[var(--radius-xl)] border shadow-xl animate-scale-in z-10 flex flex-col"
         style="max-height: 85vh"
@@ -78,7 +78,7 @@ watch(() => props.link, fetchDetail, { immediate: true })
             </div>
           </div>
           <div class="flex items-center gap-3">
-            <span class="text-[10px] font-mono font-bold px-2 py-1 rounded-md" :style="{ backgroundColor: 'var(--bg-badge)', color: 'var(--accent)' }">
+            <span class="text-[10px] font-mono font-bold px-2 py-1 rounded-md" :style="{ backgroundColor: 'var(--bg-badge)', color: 'var(--text-primary)' }">
               {{ total }} 次点击
             </span>
             <button @click="emit('close')" class="p-1 rounded-lg cursor-pointer hover:opacity-70 transition-opacity"

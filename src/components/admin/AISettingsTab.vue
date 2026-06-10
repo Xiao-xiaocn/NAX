@@ -163,6 +163,7 @@ async function saveSettings() {
     }
 
     showToast('AI 设置已保存', 'success')
+    window.location.reload()
   } catch (err) {
     showToast('保存失败: ' + err.message, 'error')
   } finally {
@@ -374,7 +375,7 @@ function showToast(msg, type = 'success') {
           @click="saveSettings"
           :disabled="saving"
           class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
-          :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+          :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
         >
           <Loader2 v-if="saving" :size="12" :stroke-width="2" class="animate-spin" />
           <Save v-else :size="12" :stroke-width="2" />

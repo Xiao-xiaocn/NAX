@@ -227,11 +227,11 @@ function handleLoginClick(tab) {
                   @click="handleLoginClick"
                   class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] cursor-pointer transition-all duration-200 select-none"
                   :style="{
-                    backgroundColor: 'var(--btn-primary-bg)',
+                    background: 'var(--btn-primary-bg)',
                     color: 'var(--btn-primary-text)',
                   }"
-                  @mouseenter="(e) => { e.target.style.backgroundColor = 'var(--btn-primary-hover)'; }"
-                  @mouseleave="(e) => { e.target.style.backgroundColor = 'var(--btn-primary-bg)'; }"
+                  @mouseenter="(e) => { e.target.style.background = 'var(--btn-primary-hover)'; }"
+                  @mouseleave="(e) => { e.target.style.background = 'var(--btn-primary-bg)'; }"
                 >
                   <LogIn :size="13" :stroke-width="2" />
                   登录

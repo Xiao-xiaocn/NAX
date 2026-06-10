@@ -181,7 +181,7 @@ const addLinkCategory = ref(null)
       <button
         @click="openNewCategory"
         class="flex items-center gap-1 px-3 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer transition-all duration-200"
-        :style="{ backgroundColor: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+        :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
       >
         <Plus :size="11" :stroke-width="2.5" />
         添加分类

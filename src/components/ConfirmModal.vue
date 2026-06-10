@@ -51,7 +51,6 @@ function handleConfirm() {
       <div
         v-if="visible"
         class="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6"
-        @click.self="$emit('close')"
       >
         <div class="absolute inset-0 bg-black/45 backdrop-blur-sm transition-opacity duration-300"></div>
 
