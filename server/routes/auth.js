@@ -6,6 +6,35 @@ import { signToken, verifyToken, revokeToken, requireAuth } from '../middleware/
 
 const router = Router()
 
+// ── IP rate limiter (in-memory, per-minute window) ─
+// Shared across send-code and send-reset-code.
+const ipRequestLog = new Map() // ip → [timestamp, ...]
+
+function isIpRateLimited(ip, max = 3, windowMs = 60_000) {
+  const now = Date.now()
+  let entries = ipRequestLog.get(ip)
+  if (!entries) {
+    entries = []
+    ipRequestLog.set(ip, entries)
+  }
+  const cutoff = now - windowMs
+  const recent = entries.filter(t => t > cutoff)
+  if (recent.length >= max) return true
+  recent.push(now)
+  ipRequestLog.set(ip, recent)
+  return false
+}
+
+// Cleanup stale IPs every 5 min (keep memory small)
+setInterval(() => {
+  const cutoff = Date.now() - 120_000
+  for (const [ip, entries] of ipRequestLog) {
+    const filtered = entries.filter(t => t > cutoff)
+    if (filtered.length === 0) ipRequestLog.delete(ip)
+    else ipRequestLog.set(ip, filtered)
+  }
+}, 300_000)
+
 // ── Helpers ───────────────────────────────────────
 
 /**
@@ -340,6 +369,12 @@ router.post('/send-code', async (req, res) => {
       return res.status(400).json({ error: '邮箱格式不正确' })
     }
 
+    // IP rate limit (3 req/min per IP, before any DB work)
+    const clientIp = req.ip || req.connection.remoteAddress
+    if (isIpRateLimited(clientIp)) {
+      return res.status(429).json({ error: '请求过于频繁，请稍后再试' })
+    }
+
     // Check allowed email domains
     const domainCheck = await checkEmailDomain(umail)
     if (!domainCheck.allowed) {
@@ -396,6 +431,12 @@ router.post('/send-reset-code', async (req, res) => {
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(umail)) {
       return res.status(400).json({ error: '邮箱格式不正确' })
+    }
+
+    // IP rate limit (3 req/min per IP, before any DB work)
+    const clientIp = req.ip || req.connection.remoteAddress
+    if (isIpRateLimited(clientIp)) {
+      return res.status(429).json({ error: '请求过于频繁，请稍后再试' })
     }
 
     // Check cooldown first (always, before checking if email exists)
