@@ -26,11 +26,19 @@ if (config.trustProxy !== undefined) {
 // ── Middleware ────────────────────────────────────
 
 // CORS: use env CORS_ORIGINS if set, otherwise default to localhost dev origins
-const corsOrigins = config.corsOrigins || [
+// Supports wildcard patterns: "*.example.com" matches any subdomain on any protocol/port
+const corsOrigins = (config.corsOrigins || [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:4173',   // Vite preview
-]
+]).map(o => {
+  if (typeof o === 'string' && o.startsWith('*.')) {
+    // Wildcard domain → RegExp matching any protocol://<subdomain>.domain<:port>
+    const domain = o.slice(2).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`^https?://([^/]*\\.)?${domain}(:\\d+)?$`)
+  }
+  return o
+})
 app.use(cors({
   origin: corsOrigins,
   credentials: true,

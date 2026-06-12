@@ -272,9 +272,10 @@ router.post('/register', async (req, res) => {
     }
 
     // Create user (first user = super admin)
+    // hide_nav_pref = 0: new users default to SHOWING default navigation
     const passwordHash = hashPassword(password)
     const [result] = await pool.query(
-      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin, hide_nav_pref) VALUES (?, ?, ?, ?, ?, 0)`,
       [uname, umail, passwordHash, isFirstUser ? 1 : 0, isFirstUser ? 1 : 0],
     )
 
