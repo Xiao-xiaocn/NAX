@@ -114,15 +114,15 @@ router.get('/data', optionalAuth, async (req, res) => {
       const hideDefault = req.user.hide_default_nav && hideDefaultNavEnabled
 
       if (hideDefault) {
-        // Only the user's own items — hide all system defaults and other users' content
-        catWhere = '(user_id = ? OR user_id IS NULL)'
+        // Only the user's own items — hide system defaults (except public system categories containing user's links)
+        catWhere = '(user_id = ? OR (user_id IS NULL AND is_public = 1))'
         linkWhere = 'l.user_id = ?'
         catParams = [req.user.id]
         linkParams = [req.user.id]
       } else {
-        // System defaults + own items + other users' APPROVED public items
-        catWhere = "(user_id IS NULL OR user_id = ? OR (is_public = 1 AND user_id IS NOT NULL AND review_status = 'approved'))"
-        linkWhere = '(l.user_id IS NULL OR l.user_id = ? OR (l.is_public = 1 AND l.user_id IS NOT NULL))'
+        // System defaults (public only) + own items + other users' APPROVED public items
+        catWhere = "((user_id IS NULL AND is_public = 1) OR user_id = ? OR (is_public = 1 AND user_id IS NOT NULL AND review_status = 'approved'))"
+        linkWhere = '((l.user_id IS NULL AND l.is_public = 1) OR l.user_id = ? OR (l.is_public = 1 AND l.user_id IS NOT NULL))'
         catParams = [req.user.id]
         linkParams = [req.user.id]
       }
