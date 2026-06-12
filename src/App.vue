@@ -42,20 +42,27 @@ provide('siteSettings', siteSettings)
 provide('confirm', { confirm: confirmCtx.confirm, alert: confirmCtx.alert })
 
 // On mount: check init status first, then everything else
+// Body stays hidden (initial-loading) until nav data is loaded — prevents all flashes
 onMounted(async () => {
-  await auth.checkInitStatus()
-  await siteSettings.fetchSiteSettings()
-  siteSettings.applyBranding()
-  theme.applyDefaultTheme()
-  auth.verifySession()
-  fetchNavData()
-  clicks.fetchStats()
-  // Auto-open login if system needs initial setup
-  if (auth.needsSetup.value && !auth.isLoggedIn.value) {
-    auth.openLogin('register')
+  try {
+    await auth.checkInitStatus()
+    await siteSettings.fetchSiteSettings()
+    siteSettings.applyBranding()
+    theme.applyDefaultTheme()
+    auth.verifySession()
+    // Wait for nav data before revealing the body — prevents all flashes
+    await fetchNavData()
+    clicks.fetchStats()
+    // Auto-open login if system needs initial setup
+    if (auth.needsSetup.value && !auth.isLoggedIn.value) {
+      auth.openLogin('register')
+    }
+  } finally {
+    // Always reveal body — even if something above threw, don't leave user staring at a blank page
+    document.documentElement.removeAttribute('data-no-transition')
+    document.documentElement.classList.remove('initial-loading')
+    document.documentElement.style.backgroundColor = ''
   }
-  // Re-enable CSS transitions now that the theme is stable (prevents initial flash)
-  document.documentElement.removeAttribute('data-no-transition')
 })
 </script>
 
