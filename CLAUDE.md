@@ -54,7 +54,7 @@ The project has **no test framework** — there is no `npm test` or test directo
 - **Frontend**: Vue 3 (Composition API) + Vite + Tailwind CSS + Vue Router. Tailwind has custom `fade-in`, `slide-up`, `scale-in`, `ping-slow` animations and extends font families (`Inter` for sans, `JetBrains Mono` for mono).
 - **Backend**: Express.js (ES modules, `"type": "module"`)
 - **Database**: MySQL via `mysql2/promise` connection pool
-- **Auth**: Custom JWT-style HMAC-SHA256 signed tokens (7-day expiry, no external JWT library) + HMAC-SHA1 email verification codes via Nodemailer. Token revocation uses an in-memory blacklist (cleared hourly). Password hashing via PBKDF2-SHA512 (100k iterations, random salt).
+- **Auth**: Custom JWT-style HMAC-SHA256 signed tokens (7-day expiry, no external JWT library) + crypto.randomInt() verification codes via Nodemailer. Token revocation uses an in-memory `Map` with per-entry TTL (7-day, matches token expiry). Password hashing via PBKDF2-SHA512 (100k iterations, random salt).
 
 ### State Management Pattern
 
@@ -144,12 +144,12 @@ FOUC prevention: `index.html` sets `class="initial-loading"` on `<html>` with CS
 ### Auth Middleware (`server/middleware/auth.js`)
 
 Four middlewares, all reading `Authorization: Bearer <token>`:
-- `requireAuth` — 401 if not logged in; validates token signature and expiry
+- `requireAuth` — 401 if not logged in; validates token signature and expiry; **also queries DB to re-verify `is_admin`/`is_super_admin`** (prevents stale roles after demotion)
 - `optionalAuth` — attaches `req.user` if token valid, continues either way
 - `requireAdmin` — 401/403, verifies `is_admin` against the database (not just the cached token)
 - `requireSuperAdmin` — 401/403, verifies BOTH `is_admin` AND `is_super_admin` against the database; used for global site settings
 
-Token implementation: custom JWT-like tokens (HMAC-SHA256 signature over base64url-encoded header + payload). No external JWT library. The secret defaults to a hardcoded value but can be overridden via `JWT_SECRET` in `.env`. Token revocation uses an in-memory `Set` (`blacklist`) cleared hourly — this means revoked tokens can be re-used within the same hour on a server restart. Not suitable for high-security deployments; use `JWT_SECRET` rotation for production.
+Token implementation: custom JWT-like tokens (HMAC-SHA256 signature over base64url-encoded header + payload). No external JWT library. The secret defaults to a hardcoded value but can be overridden via `JWT_SECRET` in `.env`. **Production mode refuses to start if the default secret is used.** Token revocation uses an in-memory `Map` (`blacklist`, token→expiry) with per-entry TTL (7 days, matching token lifetime); expired entries are cleaned hourly instead of being cleared indiscriminately. Server restart still resets the blacklist.
 
 The token payload includes: `id`, `username`, `email`, `is_admin`, `is_super_admin`, `hide_default_nav` (effective preference, computed from `hide_nav_pref ?? hide_default_nav`), `can_customize`, `hover_enabled`, `hover_delay`, `can_use_ai`, `iat`, `exp`. The `/api/auth/me` and `/api/auth/login` responses additionally return `hide_nav_permission` (the raw admin-granted `hide_default_nav` column) for frontend gating.
 
@@ -255,6 +255,21 @@ The `nav_links` table has four review columns:
 
 System-default links (where `user_id IS NULL`) are set to `'approved'` when seeded. The `LinkReviewTab` in AdminDashboard provides a review queue UI for admins to approve, reject, or ban user-submitted links.
 
+### URL Protocol Validation (v9)
+
+All link URL write operations (POST/PUT for admin + user CRUD, JSON import) validate that URLs use `http://` or `https://` protocol only, blocking `javascript:`, `data:`, `vbscript:`, `file:` and other dangerous protocols. Frontend rendering defenses (NavCard `:href`, NavEditorTab `openLink()`, LinkReviewTab `:href`) additionally sanitize URLs before rendering. The `LinkFormModal` client-side validation also rejects non-HTTP(S) URLs.
+
+### Sensitive Settings Masking (v9)
+
+`GET /api/admin/settings` masks sensitive credential fields (`ai_api_key`, `smtp_host`, `smtp_user`, `smtp_pass`) with `前3****后4` format when returning to admin clients. The full values are only accessible via direct database access. The `PUT /settings` endpoint (which writes values) is unchanged — only reads are masked.
+
+### Login Rate Limiting (v9)
+
+`POST /api/auth/login` has dual-layer rate limiting:
+- **IP-based**: max 10 requests per minute per IP (before any DB query)
+- **Account-based**: max 5 failed attempts per minute per identifier (username/email)
+Successful login clears the account failure counter. Rate limiters are shared with `send-code`/`send-reset-code` endpoints and cleaned up every 5 minutes.
+
 ### AI Autocomplete (`/api/ai`)
 
 The `POST /api/ai/autocomplete` endpoint calls a configurable OpenAI-compatible AI provider to fill in missing link fields (title, description, tags, URL, category_id) from partial input. Controlled by these settings keys in the `settings` table:
@@ -297,7 +312,7 @@ Loaded once by `server/env.js` (no dotenv dependency). All config centralized th
 - `API_PORT` — Express port (default 3001)
 - `BIND_HOST` — IP to bind to (default `0.0.0.0`; set `127.0.0.1` for local-only)
 - `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` — MySQL connection (`DB_NAME` defaults to `nax_nav`, fully customizable)
-- `JWT_SECRET` — HMAC-SHA256 signing key (optional; defaults to a built-in value, change for production)
+- `JWT_SECRET` — HMAC-SHA256 signing key (**required for production** — server refuses to start if the default is used with `NODE_ENV=production`)
 - `TRUST_PROXY` — set to `'0'` or `'false'` to disable reverse-proxy trust (default: trust first proxy); useful behind nginx/frp
 - `CORS_ORIGINS` — comma-separated frontend URLs for CORS (optional; defaults to localhost dev origins; only needed for separated frontend/backend deployments)
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` — email (optional; dev mode logs codes to console). `SMTP_SECURE` is auto-detected from port (465→true, 587/25→false) if not explicitly set. TLS accepts self-signed certs (`rejectUnauthorized: false`). Connection timeout: 15s, greeting: 12s, socket: 30s.
@@ -311,7 +326,7 @@ On Windows, `db.js` auto-detects WSL2's IP for MySQL connections when `DB_HOST` 
 |-------|--------|------|---------|
 | `/api/health` | GET | None | Health check |
 | `/api/auth/register` | POST | None | Register (email + code) |
-| `/api/auth/login` | POST | None | Login, returns signed token |
+| `/api/auth/login` | POST | None | Login (IP rate-limited 10/min + account rate-limited 5/min), returns signed token |
 | `/api/auth/logout` | POST | `requireAuth` | Revoke token (blacklist) |
 | `/api/auth/me` | GET | `requireAuth` | Get current user + refresh token info |
 | `/api/auth/me/preferences` | PUT | `requireAuth` | Update `hide_default_nav` (checks global `user_hide_default_nav_enabled` + per-user permission), `hover_enabled`, `hover_delay` |
