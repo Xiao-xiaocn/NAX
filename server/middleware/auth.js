@@ -8,8 +8,11 @@ import { config } from '../env.js'
 
 const JWT_SECRET = config.jwtSecret
 
-// Blacklist for logged-out tokens (cleared periodically, small memory footprint)
-const blacklist = new Set()
+// Blacklist for logged-out tokens (per-entry TTL, cleaned periodically)
+// Each entry expires when the original token itself would have expired (7 days from issue).
+// Previously: Set + blacklist.clear() every hour → revoked tokens "resurrected" after the top of the hour.
+const TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000 // 7 days — matches token expiry
+const blacklist = new Map() // token → expiry timestamp
 
 /**
  * Sign user data into a token (JWT-like, no external dependency).
@@ -42,7 +45,12 @@ export function signToken(user) {
  * Verify a signed token and return the user payload, or null if invalid/expired.
  */
 export function verifyToken(token) {
-  if (blacklist.has(token)) return null
+  if (blacklist.has(token)) {
+    // Check if the blacklist entry has expired (token would be expired anyway at this point)
+    if (Date.now() < blacklist.get(token)) return null
+    // Entry expired — clean it lazily
+    blacklist.delete(token)
+  }
   try {
     const parts = token.split('.')
     if (parts.length !== 3) return null
@@ -67,29 +75,50 @@ export function verifyToken(token) {
  * Invalidate a token (add to blacklist).
  */
 export function revokeToken(token) {
-  if (token) blacklist.add(token)
+  if (token) blacklist.set(token, Date.now() + TOKEN_MAX_AGE)
 }
 
-// Clean expired blacklist entries every hour
+// Clean expired blacklist entries every hour (delete only entries past TTL, not all)
 setInterval(() => {
-  blacklist.clear()
+  const now = Date.now()
+  for (const [token, expiry] of blacklist) {
+    if (now >= expiry) blacklist.delete(token)
+  }
 }, 60 * 60 * 1000)
 
 // ── Middleware: require authentication ────────────
 
-export function requireAuth(req, res, next) {
-  const authHeader = req.headers.authorization
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: '未登录' })
-  }
+export async function requireAuth(req, res, next) {
+  try {
+    const authHeader = req.headers.authorization
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ error: '未登录' })
+    }
 
-  const user = verifyToken(authHeader.slice(7))
-  if (!user) {
-    return res.status(401).json({ error: '登录已过期，请重新登录' })
-  }
+    const user = verifyToken(authHeader.slice(7))
+    if (!user) {
+      return res.status(401).json({ error: '登录已过期，请重新登录' })
+    }
 
-  req.user = user
-  next()
+    // Re-verify admin roles from database (token may be stale after demotion)
+    const [rows] = await pool.query(
+      'SELECT is_admin, is_super_admin FROM users WHERE id = ?',
+      [user.id],
+    )
+    if (rows.length === 0) {
+      return res.status(401).json({ error: '用户不存在' })
+    }
+
+    req.user = {
+      ...user,
+      is_admin: !!(rows[0].is_admin || rows[0].is_super_admin),
+      is_super_admin: !!rows[0].is_super_admin,
+    }
+    next()
+  } catch (err) {
+    console.error('[auth/requireAuth]', err)
+    res.status(500).json({ error: '服务器内部错误' })
+  }
 }
 
 // ── Middleware: require super admin ────────────────

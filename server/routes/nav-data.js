@@ -4,6 +4,17 @@ import { requireAdmin, requireAuth, optionalAuth } from '../middleware/auth.js'
 
 const router = Router()
 
+// ── URL protocol whitelist (prevents javascript:/data: XSS) ──
+function isValidHttpUrl(url) {
+  if (!url || typeof url !== 'string') return false
+  try {
+    const parsed = new URL(url.trim())
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 // ── Helper: check if user can customize ─────────────
 async function checkCustomization(req, res, next) {
   try {
@@ -372,6 +383,9 @@ router.post('/links', requireAdmin, async (req, res) => {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {
       return res.status(400).json({ error: 'id 只能包含小写字母、数字和连字符' })
     }
+    if (!isValidHttpUrl(url)) {
+      return res.status(400).json({ error: 'URL 仅支持 http:// 或 https:// 协议' })
+    }
 
     // Verify category exists
     const [cat] = await pool.query('SELECT id FROM categories WHERE id = ?', [category_id])
@@ -443,7 +457,12 @@ router.put('/links/:id', requireAdmin, async (req, res) => {
     const params = []
     if (title !== undefined) { updates.push('title = ?'); params.push(title) }
     if (description !== undefined) { updates.push('description = ?'); params.push(description) }
-    if (url !== undefined) { updates.push('url = ?'); params.push(url) }
+    if (url !== undefined) {
+      if (!isValidHttpUrl(url)) {
+        return res.status(400).json({ error: 'URL 仅支持 http:// 或 https:// 协议' })
+      }
+      updates.push('url = ?'); params.push(url)
+    }
     if (icon !== undefined) { updates.push('icon = ?'); params.push(icon) }
     if (tags !== undefined) { updates.push('tags = ?'); params.push(JSON.stringify(tags)) }
     if (is_public !== undefined) { updates.push('is_public = ?'); params.push(is_public ? 1 : 0) }
@@ -711,6 +730,9 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {
       return res.status(400).json({ error: 'id 只能包含小写字母、数字和连字符' })
     }
+    if (!isValidHttpUrl(url)) {
+      return res.status(400).json({ error: 'URL 仅支持 http:// 或 https:// 协议' })
+    }
 
     // Super admin creations are system defaults (user_id = NULL, pre-approved), no limits
     // Private links (is_public=0) are auto-approved; only public links go to review
@@ -860,7 +882,12 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
     const params = []
     if (title !== undefined) { updates.push('title = ?'); params.push(title) }
     if (description !== undefined) { updates.push('description = ?'); params.push(description) }
-    if (url !== undefined) { updates.push('url = ?'); params.push(url) }
+    if (url !== undefined) {
+      if (!isValidHttpUrl(url)) {
+        return res.status(400).json({ error: 'URL 仅支持 http:// 或 https:// 协议' })
+      }
+      updates.push('url = ?'); params.push(url)
+    }
     if (icon !== undefined) { updates.push('icon = ?'); params.push(icon) }
     if (tags !== undefined) { updates.push('tags = ?'); params.push(JSON.stringify(tags)) }
     if (is_public !== undefined) {
@@ -1094,6 +1121,9 @@ router.post('/import', requireAdmin, async (req, res) => {
     // Then insert links
     let linkCount = 0
     for (const link of data.navLinks) {
+      if (!isValidHttpUrl(link.url)) {
+        return res.status(400).json({ error: `链接 "${link.title || link.id}" 的 URL 格式无效，仅支持 http:// 或 https:// 协议` })
+      }
       const tags = Array.isArray(link.tags) ? JSON.stringify(link.tags) : (link.tags || '[]')
       const [r] = await pool.query(
         mode === 'replace'

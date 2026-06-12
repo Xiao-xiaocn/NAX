@@ -30,6 +30,12 @@ const isOwnerReactive = computed(() => {
   return false
 })
 
+const safeUrl = computed(() => {
+  const u = props.link.url
+  if (!u) return '#'
+  return /^https?:\/\//i.test(u) ? u : '#'
+})
+
 const clickCount = computed(() => {
   if (!clicks) return props.link.clicks || ''
   return clicks.getFormattedClicks(props.link.id)
@@ -360,7 +366,7 @@ onUnmounted(() => {
 <template>
   <a
     :id="`nav-card-${link.id}`"
-    :href="link.url"
+    :href="safeUrl"
     target="_blank"
     rel="noopener noreferrer"
     :aria-label="`打开 ${link.title} — ${link.description}`"
@@ -690,7 +696,7 @@ onUnmounted(() => {
             {{ link.title }}
           </h4>
           <a
-            :href="link.url"
+            :href="safeUrl"
             target="_blank"
             rel="noopener noreferrer"
             class="ml-auto p-1 rounded-lg cursor-pointer transition-all duration-150 hover:opacity-70 shrink-0"

@@ -540,12 +540,28 @@ router.get('/clicks/by-user/:userId', async (req, res) => {
 // ── GET/PUT /api/admin/settings ────────────────────
 // Leaderboard visibility & other app config
 
+// Sensitive keys that should never be returned in full to any admin
+const SENSITIVE_KEYS = new Set([
+  'ai_api_key',
+  'smtp_host',
+  'smtp_user',
+  'smtp_pass',
+])
+
+function maskSensitive(key, value) {
+  if (!SENSITIVE_KEYS.has(key) || !value) return value
+  // Show first 3 + last 4 chars, mask the rest (enough to distinguish keys)
+  return value.length <= 7
+    ? '****'
+    : value.slice(0, 3) + '****' + value.slice(-4)
+}
+
 router.get('/settings', async (_req, res) => {
   try {
     const [rows] = await pool.query('SELECT setting_key, setting_value FROM settings')
     const settings = {}
     for (const r of rows) {
-      settings[r.setting_key] = r.setting_value
+      settings[r.setting_key] = maskSensitive(r.setting_key, r.setting_value)
     }
     res.json({ settings })
   } catch (err) {

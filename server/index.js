@@ -144,8 +144,18 @@ app.listen(PORT, HOST, () => {
   }
   console.log('')
 
-  // Warn if using the default (public) JWT secret
+  // Default JWT secret: warn in dev, refuse to start in production
   if (config.isDefaultJwtSecret) {
+    if (config.isProduction) {
+      console.error('')
+      console.error('  ╔══════════════════════════════════════════╗')
+      console.error('  ║  ❌ SECURITY ERROR — 服务器拒绝启动     ║')
+      console.error('  ║  JWT_SECRET 使用了默认值。生产环境下    ║')
+      console.error('  ║  必须在 .env 中设置 JWT_SECRET 环境变量  ║')
+      console.error('  ╚══════════════════════════════════════════╝')
+      console.error('')
+      process.exit(1)
+    }
     console.warn('  ╔══════════════════════════════════════════╗')
     console.warn('  ║  ⚠  SECURITY WARNING                     ║')
     console.warn('  ║  JWT_SECRET is using the default value.  ║')

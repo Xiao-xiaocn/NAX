@@ -7,7 +7,7 @@ import { signToken, verifyToken, revokeToken, requireAuth } from '../middleware/
 const router = Router()
 
 // ── IP rate limiter (in-memory, per-minute window) ─
-// Shared across send-code and send-reset-code.
+// Shared across send-code, send-reset-code, and login.
 const ipRequestLog = new Map() // ip → [timestamp, ...]
 
 function isIpRateLimited(ip, max = 3, windowMs = 60_000) {
@@ -25,13 +25,40 @@ function isIpRateLimited(ip, max = 3, windowMs = 60_000) {
   return false
 }
 
-// Cleanup stale IPs every 5 min (keep memory small)
+// ── Account-level login failure tracker (per-account, per-minute) ─
+const loginFailLog = new Map() // identifier → [timestamp, ...]
+
+function isAccountLoginLimited(identifier, max = 5, windowMs = 60_000) {
+  const now = Date.now()
+  let entries = loginFailLog.get(identifier)
+  if (!entries) {
+    entries = []
+    loginFailLog.set(identifier, entries)
+  }
+  const cutoff = now - windowMs
+  const recent = entries.filter(t => t > cutoff)
+  if (recent.length >= max) return true
+  recent.push(now)
+  loginFailLog.set(identifier, recent)
+  return false
+}
+
+function clearLoginFails(identifier) {
+  loginFailLog.delete(identifier)
+}
+
+// Cleanup stale IPs and login-fail entries every 5 min (keep memory small)
 setInterval(() => {
   const cutoff = Date.now() - 120_000
   for (const [ip, entries] of ipRequestLog) {
     const filtered = entries.filter(t => t > cutoff)
     if (filtered.length === 0) ipRequestLog.delete(ip)
     else ipRequestLog.set(ip, filtered)
+  }
+  for (const [id, entries] of loginFailLog) {
+    const filtered = entries.filter(t => t > cutoff)
+    if (filtered.length === 0) loginFailLog.delete(id)
+    else loginFailLog.set(id, filtered)
   }
 }, 300_000)
 
@@ -109,7 +136,7 @@ function verifyPassword(password, stored) {
 }
 
 function generateCode() {
-  return String(Math.floor(100000 + Math.random() * 900000))
+  return crypto.randomInt(100000, 999999).toString()
 }
 
 /**
@@ -280,7 +307,18 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ error: '请输入用户名/邮箱和密码' })
     }
 
+    // IP rate limit (10 req/min per IP, before any DB work)
+    const clientIp = req.ip || req.connection.remoteAddress
+    if (isIpRateLimited(clientIp, 10, 60_000)) {
+      return res.status(429).json({ error: '请求过于频繁，请稍后再试' })
+    }
+
     const trimmed = identifier.trim()
+
+    // Account-level rate limit (5 failed attempts per account per minute)
+    if (isAccountLoginLimited(trimmed, 5, 60_000)) {
+      return res.status(429).json({ error: '登录尝试次数过多，请1分钟后再试' })
+    }
 
     const [users] = await pool.query(
       'SELECT * FROM users WHERE username = ? OR email = ?',
@@ -295,6 +333,9 @@ router.post('/login', async (req, res) => {
     if (!verifyPassword(password, user.password_hash)) {
       return res.status(401).json({ error: '用户名或密码错误' })
     }
+
+    // Successful login — clear account failure log
+    clearLoginFails(trimmed)
 
     const isAdmin = !!user.is_admin
     const isSuperAdmin = !!user.is_super_admin

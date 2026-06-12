@@ -252,6 +252,7 @@ async function handleRefresh() {
 // ── Open link in new tab ───────────────────────
 
 function openLink(url) {
+  if (!/^https?:\/\//i.test(url)) return
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 

@@ -163,6 +163,7 @@ function validate() {
   if (!isEdit && !/^[a-z0-9][a-z0-9-]*$/.test(id.value.trim())) { error.value = 'ID 只能包含小写字母、数字和连字符'; return false }
   if (!title.value.trim()) { error.value = '请输入标题'; return false }
   if (!url.value.trim()) { error.value = '请输入 URL'; return false }
+  if (!/^https?:\/\//i.test(url.value.trim())) { error.value = 'URL 仅支持 http:// 或 https:// 协议'; return false }
   if (!categoryId.value) { error.value = '请选择分类'; return false }
   if (!isEdit && props.links.some(l => l.id === id.value.trim())) {
     error.value = '该 ID 已存在'; return false

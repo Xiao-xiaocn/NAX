@@ -20,6 +20,10 @@ const userSearch = ref('')
 const reasonModal = ref(null) // { linkId, action: 'reject'|'ban' }
 const reasonText = ref('')
 
+function safeUrl(url) {
+  return /^https?:\/\//i.test(url) ? url : '#'
+}
+
 // ── Auth headers ──────────────────────────────────
 function getAuthHeaders() {
   try {
@@ -228,7 +232,7 @@ onMounted(fetchReviewLinks)
                 <div class="flex items-center gap-1.5">
                   <span class="font-semibold truncate" :style="{ color: 'var(--text-primary)' }">{{ link.title }}</span>
                   <a
-                    :href="link.url"
+                    :href="safeUrl(link.url)"
                     target="_blank"
                     rel="noopener noreferrer"
                     class="shrink-0 p-0.5 rounded hover:opacity-70 transition-opacity"
