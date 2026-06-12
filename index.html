@@ -21,7 +21,9 @@
       document.documentElement.setAttribute('data-theme',t);
       // Bridge background — prevents color flash before theme CSS loads
       document.documentElement.style.backgroundColor=t==='obsidian'?'#09090B':t==='glass'?'#020617':'#F5F5F7';
-      document.documentElement.classList.remove('initial-loading');
+      // Note: initial-loading is NOT removed here. It stays until
+      // Vue app.mount() finishes in main.js, ensuring the skeleton/UI
+      // is already rendered when the body becomes visible.
     })();
     (function(){var t=localStorage.getItem('nax-site-tagline');if(t){document.title=t}})();
   </script>
