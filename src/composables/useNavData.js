@@ -6,19 +6,22 @@ import { navLinks as fallbackLinks, categories as fallbackCategories } from '../
 const API_BASE = '/api/nav'
 
 // Module-level reactive state (shared across components)
-// Start empty to prevent flash — fallback data only used on API failure
+// loading starts as true so the skeleton appears immediately on mount,
+// preventing a flash of empty content before fetchNavData() begins.
 const navLinks = ref([])
 const categories = ref([])
-const loading = ref(false)
+const loading = ref(true)
 const loaded = ref(false)
 const error = ref('')
 const customizationEnabled = ref(true)  // will be set from API response
+let _fetching = false  // internal guard to prevent concurrent fetches
 
 /**
  * Fetch nav data from API. Falls back to static data on failure.
  */
 async function fetchNavData() {
-  if (loading.value) return
+  if (_fetching) return // Already fetching, skip duplicate
+  _fetching = true
   loading.value = true
   error.value = ''
 
@@ -55,6 +58,7 @@ async function fetchNavData() {
     error.value = err.message
   } finally {
     loading.value = false
+    _fetching = false
   }
 }
 
