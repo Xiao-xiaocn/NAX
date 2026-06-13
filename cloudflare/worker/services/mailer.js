@@ -289,24 +289,35 @@ async function sendViaConsole({ from, to, subject, html, siteName, code, type })
  * @returns {object} { host, port, user, pass, from, secure, relayUrl }
  */
 /**
- * Extract the first real domain from CORS_ORIGINS for use as default sender domain.
+ * Extract the root domain from CORS_ORIGINS for use as default sender domain.
+ * Prefers wildcard patterns (*.domain.com → domain.com) over full URLs.
  */
 function getDefaultSenderDomain(env) {
   const corsOrigins = (env && env.CORS_ORIGINS) || ''
-  // Try to extract first non-wildcard domain
   const parts = corsOrigins.split(/[,，\s]+/).filter(Boolean)
+  let bestDomain = ''
+
   for (const part of parts) {
-    // Skip wildcard patterns like "*.xgoto.tech"
+    // Wildcard like "*.xgoto.tech" → prefer this (it's the root domain)
     if (part.startsWith('*.')) {
-      return part.slice(2)
+      const domain = part.slice(2)
+      if (!bestDomain || domain.length < bestDomain.length) {
+        bestDomain = domain
+      }
+      continue
     }
-    // Extract domain from full URL
+    // Full URL like "https://nav.xgoto.tech"
     try {
       const url = new URL(part.trim())
-      return url.hostname.replace(/^www\./, '')
+      const hostname = url.hostname.replace(/^www\./, '')
+      // Prefer shorter domain (root > subdomain)
+      if (!bestDomain || hostname.length < bestDomain.length) {
+        bestDomain = hostname
+      }
     } catch {}
   }
-  return ''
+
+  return bestDomain
 }
 
 function getEffectiveConfig(dbSettings, env) {
