@@ -23,6 +23,7 @@ const id = ref('')
 const title = ref('')
 const description = ref('')
 const url = ref('')
+const protocol = ref('https://')
 const icon = ref('Circle')
 const iconUrl = ref('')
 const tagsInput = ref('')
@@ -31,6 +32,16 @@ const isPublic = ref(false)
 const error = ref('')
 const saving = ref(false)
 const iconManuallySet = ref(false)
+
+// ── Auto-detect protocol from pasted/typed URL ──
+watch(url, (newUrl) => {
+  if (!newUrl) return
+  const match = newUrl.trim().match(/^(https?:\/\/)/i)
+  if (match) {
+    protocol.value = match[1].toLowerCase()
+    url.value = newUrl.trim().slice(match[1].length)
+  }
+})
 
 // ── Auth (for AI permission check) ─────────────
 const auth = inject('auth', null)
@@ -66,7 +77,7 @@ async function aiAutocomplete() {
       body: JSON.stringify({
         link_id: id.value.trim() || undefined,
         title: title.value.trim() || undefined,
-        url: url.value.trim() || undefined,
+        url: url.value.trim() ? (protocol.value + url.value.trim()) : undefined,
         categories: props.categories,
       }),
     })
@@ -80,7 +91,15 @@ async function aiAutocomplete() {
     // Fill only empty fields (or always overwrite with AI suggestions for better consistency)
     if (sug.id && !id.value.trim()) id.value = sug.id
     if (sug.title && !title.value.trim()) title.value = sug.title
-    if (sug.url && !url.value.trim()) url.value = sug.url
+    if (sug.url && !url.value.trim()) {
+      const urlMatch = sug.url.match(/^(https?:\/\/)/i)
+      if (urlMatch) {
+        protocol.value = urlMatch[1].toLowerCase()
+        url.value = sug.url.slice(urlMatch[1].length)
+      } else {
+        url.value = sug.url
+      }
+    }
     if (sug.description && !description.value.trim()) description.value = sug.description
     if (sug.tags && Array.isArray(sug.tags) && sug.tags.length && !tagsInput.value.trim()) {
       tagsInput.value = sug.tags.join(', ')
@@ -97,15 +116,16 @@ async function aiAutocomplete() {
   }
 }
 
-// Auto-fill icon from URL favicon
-watch(url, (newUrl) => {
+// Auto-fill icon from URL favicon (uses combined protocol + URL)
+watch([url, protocol], ([newUrl, newProtocol]) => {
   if (iconManuallySet.value) return
   if (!newUrl || !newUrl.trim()) {
     iconUrl.value = ''
     return
   }
   try {
-    const u = new URL(newUrl.trim())
+    const fullUrl = (newProtocol || 'https://') + newUrl.trim()
+    const u = new URL(fullUrl)
     if (u.hostname) {
       iconUrl.value = `/api/favicon/${u.hostname}`
     }
@@ -137,9 +157,17 @@ watch(() => props.link, (link) => {
     id.value = link.id || ''
     title.value = link.title || ''
     description.value = link.description || ''
-    url.value = link.url || ''
-    // If stored icon is a URL, put it in iconUrl; otherwise use Lucide name
-    if (link.icon && (link.icon.startsWith('http://') || link.icon.startsWith('https://'))) {
+    // Parse protocol from existing URL
+    const urlMatch = (link.url || '').match(/^(https?:\/\/)/i)
+    if (urlMatch) {
+      protocol.value = urlMatch[1].toLowerCase()
+      url.value = (link.url || '').slice(urlMatch[1].length)
+    } else {
+      protocol.value = 'https://'
+      url.value = link.url || ''
+    }
+    // If stored icon is an http(s) URL or data URL, put it in iconUrl; otherwise use Lucide name
+    if (link.icon && (link.icon.startsWith('http://') || link.icon.startsWith('https://') || link.icon.startsWith('data:'))) {
       iconUrl.value = link.icon
       icon.value = 'Circle'
       iconManuallySet.value = true
@@ -159,11 +187,12 @@ watch(() => props.link, (link) => {
 }, { immediate: true })
 
 function validate() {
+  const fullUrl = protocol.value + url.value.trim()
   if (!id.value.trim()) { error.value = '请输入链接 ID'; return false }
   if (!isEdit && !/^[a-z0-9][a-z0-9-]*$/.test(id.value.trim())) { error.value = 'ID 只能包含小写字母、数字和连字符'; return false }
   if (!title.value.trim()) { error.value = '请输入标题'; return false }
   if (!url.value.trim()) { error.value = '请输入 URL'; return false }
-  if (!/^https?:\/\//i.test(url.value.trim())) { error.value = 'URL 仅支持 http:// 或 https:// 协议'; return false }
+  if (!/^https?:\/\//i.test(fullUrl)) { error.value = 'URL 仅支持 http:// 或 https:// 协议'; return false }
   if (!categoryId.value) { error.value = '请选择分类'; return false }
   if (!isEdit && props.links.some(l => l.id === id.value.trim())) {
     error.value = '该 ID 已存在'; return false
@@ -180,11 +209,12 @@ async function handleSubmit() {
     .map(t => t.trim())
     .filter(Boolean)
 
+  const fullUrl = protocol.value + url.value.trim()
   emit('saved', {
     id: id.value.trim(),
     title: title.value.trim(),
     description: description.value.trim(),
-    url: url.value.trim(),
+    url: fullUrl,
     icon: iconUrl.value.trim() || icon.value,
     tags,
     category_id: categoryId.value,
@@ -275,12 +305,21 @@ async function handleSubmit() {
             </div>
           </div>
 
-          <!-- URL -->
+          <!-- URL (protocol selector + input) -->
           <div class="space-y-1">
             <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">URL</label>
-            <input v-model="url" type="url" placeholder="https://..."
-              class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)]"
-              :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
+            <div class="flex gap-0">
+              <select v-model="protocol"
+                class="shrink-0 px-2 py-2 rounded-l-lg border border-r-0 text-xs font-medium outline-none cursor-pointer"
+                style="background-color: var(--bg-input); border-color: var(--border-input); color: var(--text-primary);"
+              >
+                <option value="https://">https://</option>
+                <option value="http://">http://</option>
+              </select>
+              <input v-model="url" type="text" placeholder="example.com"
+                class="flex-1 min-w-0 px-3 py-2 rounded-r-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)]"
+                :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
+            </div>
           </div>
 
           <!-- Description -->
@@ -342,7 +381,7 @@ async function handleSubmit() {
               </div>
               <div class="flex-1">
                 <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">图标 URL</label>
-                <input v-model="iconUrl" type="url" placeholder="留空使用下方图标，或输入图片URL"
+                <input v-model="iconUrl" type="text" placeholder="http(s):// 或 data:image/... 或留空使用下方图标"
                   @input="iconManuallySet = true"
                   class="w-full px-2.5 py-1.5 rounded-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)] mt-0.5"
                   :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
