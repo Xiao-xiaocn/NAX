@@ -491,7 +491,7 @@ function handleLoginClick(tab) {
 
             <!-- Theme dropdown -->
             <CustomSelect
-              :model-value="currentTheme.value"
+              :model-value="currentTheme"
               :options="themeOptions"
               placeholder="选择主题"
               :teleport="false"
