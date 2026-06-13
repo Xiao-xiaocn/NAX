@@ -28,33 +28,33 @@
       </svg>
     </button>
 
-    <Teleport to="body">
-      <Transition name="dropdown">
+    <Transition name="dropdown" @after-enter="onDropdownEnter">
+      <div
+        v-if="open"
+        class="custom-select-dropdown"
+        :style="dropdownStyle"
+        ref="dropdownRef"
+      >
         <div
-          v-if="open"
-          class="custom-select-dropdown"
-          :style="dropdownStyle"
-          ref="dropdownRef"
+          v-for="(opt, idx) in options"
+          :key="opt.value"
+          class="custom-select-option"
+          :class="{
+            'custom-select-option--selected': opt.value === modelValue,
+            'custom-select-option--active': idx === activeIdx,
+          }"
+          @click="select(opt.value)"
+          @mouseenter="activeIdx = idx"
         >
-          <div
-            v-for="(opt, idx) in options"
-            :key="opt.value"
-            class="custom-select-option"
-            :class="{
-              'custom-select-option--selected': opt.value === modelValue,
-              'custom-select-option--active': idx === activeIdx,
-            }"
-            @click="select(opt.value)"
-            @mouseenter="activeIdx = idx"
-          >
-            {{ opt.label }}
-          </div>
-          <div v-if="options.length === 0" class="custom-select-empty">
-            无可用选项
-          </div>
+          {{ opt.label }}
         </div>
-      </Transition>
-    </Teleport>
+        <div v-if="options.length === 0" class="custom-select-empty">
+          无可用选项
+        </div>
+      </div>
+    </Transition>
+    <!-- Flow spacer: expands parent scroll area to reveal the absolutely-positioned dropdown -->
+    <div v-if="open" class="custom-select-spacer" :style="{ height: spacerHeight + 'px' }"></div>
   </div>
 </template>
 
@@ -77,6 +77,7 @@ const activeIdx = ref(-1)
 const selectRef = ref(null)
 const dropdownRef = ref(null)
 const dropdownStyle = ref({})
+const spacerHeight = ref(0)
 
 // ── computed ──
 
@@ -89,24 +90,19 @@ const selectedLabel = computed(() => {
 
 function updatePosition() {
   if (!selectRef.value) return
-  const rect = selectRef.value.getBoundingClientRect()
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  const left = rect.left
+  const trigger = selectRef.value.querySelector('.custom-select-trigger')
+  const triggerHeight = trigger ? trigger.offsetHeight : 40
   const gap = 4
-  const maxHeight = 240
-  const spaceBelow = vh - rect.bottom - gap
 
-  // Always open downward; constrain to viewport, internal scroll when needed
   dropdownStyle.value = {
-    position: 'fixed',
-    top: (rect.bottom + gap) + 'px',
-    left: left + 'px',
-    minWidth: rect.width + 'px',
-    maxWidth: Math.min(360, vw - 16) + 'px',
-    maxHeight: Math.min(maxHeight, Math.max(spaceBelow, 80)) + 'px',
-    zIndex: 9999,
+    position: 'absolute',
+    top: (triggerHeight + gap) + 'px',
+    left: '0',
+    width: '100%',
+    zIndex: 50,
   }
+
+  nextTick(measureSpacer)
 }
 
 // ── methods ──
@@ -146,6 +142,16 @@ function scrollToActive() {
   if (!dropdownRef.value) return
   const el = dropdownRef.value.querySelector('.custom-select-option--active')
   if (el) el.scrollIntoView({ block: 'nearest' })
+}
+
+function measureSpacer() {
+  if (dropdownRef.value) {
+    spacerHeight.value = dropdownRef.value.offsetHeight + 4
+  }
+}
+
+function onDropdownEnter() {
+  measureSpacer()
 }
 
 // ── keyboard ──
