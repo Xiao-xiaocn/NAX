@@ -62,3 +62,4 @@ database_id = "741a02ff-204e-4c46-b98f-a89cf47b2347"
 [env.production.vars]
 NODE_ENV = "production"
 JWT_SECRET = "USq596tOrAr3Q6p1FsqPsr7xXYL6jWlnhbefl014CsEHlLVEVZlgX-axMPg9xNsg"
+CORS_ORIGINS = "https://nav.xgoto.tech,*.xgoto.tech"
