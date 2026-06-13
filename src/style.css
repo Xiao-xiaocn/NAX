@@ -368,6 +368,14 @@ body {
   outline: none;
 }
 
+/* Prevent black outline flash on blur — cover both focused and unfocused states */
+input,
+textarea,
+select {
+  outline: none;
+  outline-style: none;
+}
+
 /* ============================================
    Selection
    ============================================ */
