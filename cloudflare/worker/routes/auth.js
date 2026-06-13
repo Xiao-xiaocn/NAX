@@ -82,6 +82,7 @@ function smtpErrorMessage(err) {
   const fullMsg = (message + ' ' + response).toLowerCase()
 
   if (code === 'ESMTP_NOT_CONFIGURED') return err.message
+  if (code === 'EMAIL_SEND_FAILED') return err.message  // MailChannels / generic send failure — pass through untouched
 
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || /getaddrinfo|enotfound|dns.*fail/i.test(fullMsg)) {
     return `无法解析邮件服务器地址(${err.hostname || 'SMTP_HOST'})：请确认 SMTP 主机地址正确，且服务器 DNS 可正常解析`

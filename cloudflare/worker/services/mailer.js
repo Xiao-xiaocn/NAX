@@ -394,12 +394,12 @@ export async function sendVerificationEmail(env, email, code, type = 'register')
         }
       }
 
-      // No relay configured either — throw with helpful message
+      // MailChannels failed — throw with specific code so caller can distinguish
       throw Object.assign(
         new Error(
-          `邮件发送失败。MailChannels API 错误: ${err.message}。请在站点设置中配置 SMTP 服务器，或确保域名已配置 MailChannels DKIM 记录。`
+          `MailChannels 发送失败（域名 ${mailOptions.from.replace(/.*@/, '@')}）：${err.message}。MailChannels 需要发件域名配置 DKIM 记录 + SPF 记录。详见 https://support.mailchannels.com/`
         ),
-        { code: 'EMAIL_SEND_FAILED', status: 500 }
+        { code: 'EMAIL_SEND_FAILED', status: 500, originalError: err.message }
       )
     }
   } else {
