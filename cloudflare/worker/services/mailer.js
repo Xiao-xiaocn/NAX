@@ -168,31 +168,27 @@ function resolveSecure(port, dbSecureRaw, env) {
 }
 
 /**
- * Send email via MailChannels (free with Cloudflare Workers).
- * MailChannels works by sending a fetch request to a specific endpoint.
+ * Email Service for Cloudflare Workers
+ * ─────────────────────────────────────────
+ * Multi-channel: MailChannels API → Resend API → Generic SMTP relay → Console (dev)
  *
- * @param {object} params
- * @param {string} params.from - From address
- * @param {string} params.to - Recipient email
- * @param {string} params.subject - Email subject
- * @param {string} params.html - HTML body
- * @param {string} params.text - Plain text body
- * @returns {Promise<object>} { messageId }
+ * All channels are REST-based (Workers can't use SMTP sockets).
+ * Configure API keys in the admin panel under 站点设置.
  */
-async function sendViaMailChannels({ from, to, subject, html, text }) {
-  // MailChannels Send API via Cloudflare Workers
-  // See: https://blog.cloudflare.com/sending-email-from-workers-with-mailchannels/
+
+/**
+ * ── Channel 1: MailChannels (new API, requires X-Api-Key) ──
+ * Free tier: 100 emails/day. Endpoint unchanged, now needs API key.
+ */
+async function sendViaMailChannels({ from, to, subject, html, text }, apiKey) {
   const response = await fetch('https://api.mailchannels.net/tx/v1/send', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      'X-Api-Key': apiKey,
     },
     body: JSON.stringify({
-      personalizations: [
-        {
-          to: [{ email: to }],
-        },
-      ],
+      personalizations: [{ to: [{ email: to }] }],
       from: { email: from },
       subject,
       content: [
@@ -204,52 +200,51 @@ async function sendViaMailChannels({ from, to, subject, html, text }) {
 
   if (!response.ok) {
     const body = await response.text()
-    throw new Error(`MailChannels API error: ${response.status} ${body}`)
+    throw new Error(`MailChannels API: ${response.status} ${body.slice(0, 200)}`)
   }
 
   return { messageId: `mc-${Date.now()}` }
 }
 
 /**
- * Send email via custom SMTP relay API (generic fetch-based).
- * This is for users who have their own SMTP server and can't use MailChannels.
- *
- * @param {object} params
- * @param {object} smtp - SMTP config
- * @param {string} params.from
- * @param {string} params.to
- * @param {string} params.subject
- * @param {string} params.html
- * @param {string} params.text
- * @returns {Promise<object>}
+ * ── Channel 2: Resend API ──
+ * Free tier: 100 emails/day. Simple Bearer-token REST API.
  */
-async function sendViaSmtpRelay({ from, to, subject, html, text }, smtp) {
-  // Use a simple HTTP POST to a generic SMTP relay endpoint
-  // Many providers offer HTTP APIs for sending email (SendGrid, Resend, etc.)
-  // This is a generic implementation that works with Resend-compatible APIs.
+async function sendViaResend({ from, to, subject, html, text }, apiKey) {
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({ from, to: [to], subject, html, text }),
+  })
 
-  // If the user has configured a specific SMTP relay URL
-  const relayUrl = smtp.smtp_relay_url || 'https://api.resend.com/emails'
-  const apiKey = smtp.smtp_relay_key || smtp.smtp_pass || ''
+  if (!response.ok) {
+    const body = await response.text()
+    throw new Error(`Resend API: ${response.status} ${body.slice(0, 200)}`)
+  }
 
+  const data = await response.json().catch(() => ({}))
+  return { messageId: data.id || `resend-${Date.now()}` }
+}
+
+/**
+ * ── Channel 3: Generic SMTP relay (any REST-compatible email API) ──
+ */
+async function sendViaSmtpRelay({ from, to, subject, html, text }, relayUrl, apiKey) {
   const response = await fetch(relayUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     },
-    body: JSON.stringify({
-      from,
-      to: [to],
-      subject,
-      html,
-      text,
-    }),
+    body: JSON.stringify({ from, to: [to], subject, html, text }),
   })
 
   if (!response.ok) {
     const body = await response.text()
-    throw new Error(`SMTP relay API error: ${response.status} ${body}`)
+    throw new Error(`SMTP Relay: ${response.status} ${body.slice(0, 200)}`)
   }
 
   const data = await response.json().catch(() => ({}))
@@ -257,40 +252,53 @@ async function sendViaSmtpRelay({ from, to, subject, html, text }, smtp) {
 }
 
 /**
- * Log email to console (dev mode stub).
- * Matches the original Express mailer's dev stub behavior.
+ * ── Dev mode: log to console ──
  */
-async function sendViaConsole({ from, to, subject, html, siteName, code, type }) {
+async function sendViaConsole({ from, to, subject, code, type }) {
   const label = type === 'register' ? '注册' : type === 'reset' ? '密码重置' : 'SMTP 配置测试'
-
   console.log('')
   console.log('╔══════════════════════════════════════════════╗')
   console.log('║  📧 DEV MAIL (not actually sent)            ║')
   console.log('╠══════════════════════════════════════════════╣')
   console.log(`║  To:      ${to.padEnd(34)}║`)
-  console.log(`║  Subject: ${subject.padEnd(34)}║`)
+  console.log(`║  From:    ${from.padEnd(34)}║`)
   console.log('╠══════════════════════════════════════════════╣')
-  if (code) {
-    console.log(`║  Code:    ${code.padEnd(34)}║`)
-  }
+  if (code) console.log(`║  Code:    ${code.padEnd(34)}║`)
   console.log(`║  Type:    ${label.padEnd(34)}║`)
   console.log('╚══════════════════════════════════════════════╝')
   console.log('')
-
   return { messageId: `dev-${Date.now()}` }
 }
 
 /**
- * Get effective SMTP configuration.
- * Priority: DB settings > env vars > defaults
- *
- * @param {object} dbSettings - Settings loaded from D1
- * @param {object} env - Environment variables
- * @returns {object} { host, port, user, pass, from, secure, relayUrl }
+ * ── Settings loader ──
+ * Load email-related settings from D1 database.
  */
+async function loadEmailSettings(db, env) {
+  const settings = {}
+  if (!db) return settings
+
+  try {
+    const result = await db
+      .prepare(
+        "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('mailchannels_api_key','resend_api_key','smtp_relay_url','smtp_relay_key','smtp_host','smtp_port','smtp_user','smtp_pass','smtp_from','smtp_secure','site_name')"
+      )
+      .all()
+
+    if (result && result.results) {
+      for (const row of result.results) {
+        settings[row.setting_key] = row.setting_value
+      }
+    }
+  } catch (err) {
+    console.error('[mailer] Failed to load settings from D1:', err.message)
+  }
+
+  return settings
+}
+
 /**
- * Extract the root domain from CORS_ORIGINS for use as default sender domain.
- * Prefers wildcard patterns (*.domain.com → domain.com) over full URLs.
+ * Extract the root domain from CORS_ORIGINS for default sender.
  */
 function getDefaultSenderDomain(env) {
   const corsOrigins = (env && env.CORS_ORIGINS) || ''
@@ -298,162 +306,150 @@ function getDefaultSenderDomain(env) {
   let bestDomain = ''
 
   for (const part of parts) {
-    // Wildcard like "*.xgoto.tech" → prefer this (it's the root domain)
     if (part.startsWith('*.')) {
       const domain = part.slice(2)
-      if (!bestDomain || domain.length < bestDomain.length) {
-        bestDomain = domain
-      }
+      if (!bestDomain || domain.length < bestDomain.length) bestDomain = domain
       continue
     }
-    // Full URL like "https://nav.xgoto.tech"
     try {
       const url = new URL(part.trim())
       const hostname = url.hostname.replace(/^www\./, '')
-      // Prefer shorter domain (root > subdomain)
-      if (!bestDomain || hostname.length < bestDomain.length) {
-        bestDomain = hostname
-      }
+      if (!bestDomain || hostname.length < bestDomain.length) bestDomain = hostname
     } catch {}
   }
 
   return bestDomain
 }
 
+/**
+ * Get effective from address and API keys.
+ */
 function getEffectiveConfig(dbSettings, env) {
-  const host = dbSettings.smtp_host || (env && env.SMTP_HOST) || ''
-  const port = parseInt(dbSettings.smtp_port || (env && env.SMTP_PORT) || '587', 10)
-  const user = dbSettings.smtp_user || (env && env.SMTP_USER) || ''
-  const pass = dbSettings.smtp_pass || (env && env.SMTP_PASS) || ''
   const defaultDomain = getDefaultSenderDomain(env)
-  const from = dbSettings.smtp_from || (env && env.SMTP_FROM) || user || (defaultDomain ? `noreply@${defaultDomain}` : 'noreply@nax-nav.local')
-  const secure = resolveSecure(port, dbSettings.smtp_secure, env)
-  const relayUrl = dbSettings.smtp_relay_url || (env && env.SMTP_RELAY_URL) || ''
-  const relayKey = dbSettings.smtp_relay_key || (env && env.SMTP_RELAY_KEY) || ''
+  const from =
+    dbSettings.smtp_from ||
+    (env && env.SMTP_FROM) ||
+    (defaultDomain ? `noreply@${defaultDomain}` : 'noreply@nax-nav.local')
 
-  return { host, port, user, pass, from, secure, relayUrl, relayKey }
+  return {
+    from,
+    mailchannelsKey: dbSettings.mailchannels_api_key || '',
+    resendKey: dbSettings.resend_api_key || '',
+    relayUrl: dbSettings.smtp_relay_url || '',
+    relayKey: dbSettings.smtp_relay_key || '',
+    // Legacy SMTP settings (kept for backward compat)
+    smtpHost: dbSettings.smtp_host || '',
+    smtpPort: parseInt(dbSettings.smtp_port || '587', 10),
+    smtpUser: dbSettings.smtp_user || '',
+    smtpPass: dbSettings.smtp_pass || '',
+  }
 }
 
 /**
- * Send a verification code email.
- * Main entry point — mirrors the original Express mailer's sendVerificationEmail().
+ * ── Main entry point: sendVerificationEmail ──
  *
- * @param {object} env - Worker environment bindings (env.DB, env.SMTP_*, etc.)
- * @param {string} email - Recipient email address
- * @param {string} code - 6-digit verification code
- * @param {string} type - 'register' | 'reset' | 'test'
- * @returns {Promise<object>} { messageId, method }
+ * Priority in production:
+ *   1. MailChannels (if mailchannels_api_key is set)
+ *   2. Resend (if resend_api_key is set)
+ *   3. Generic SMTP relay (if smtp_relay_url + smtp_relay_key are set)
+ *   4. Error — nothing configured
+ *
+ * In dev mode (NODE_ENV ≠ production): logs to console.
  */
 export async function sendVerificationEmail(env, email, code, type = 'register') {
   const isTest = type === 'test'
 
-  // Load DB settings (if DB is available)
-  let dbSettings = {}
-  if (env && env.DB) {
-    dbSettings = await loadSmtpSettings(env.DB, env)
-  }
-
-  const siteName =
-    dbSettings.site_name || (env && env.SITE_NAME) || '极客全栈导航站'
+  const dbSettings = await loadEmailSettings(env && env.DB, env)
+  const siteName = dbSettings.site_name || (env && env.SITE_NAME) || '极客全栈导航站'
   const config = getEffectiveConfig(dbSettings, env)
 
   const label = type === 'register' ? '注册' : type === 'reset' ? '密码重置' : 'SMTP 配置测试'
-
   const html = buildEmailHTML({ siteName, code, type })
   const text = buildEmailText({ siteName, code, type })
   const subject = `【${siteName}】${label}${isTest ? '' : '验证码'} — ${code}`
 
-  const mailOptions = {
-    from: config.from,
-    to: email,
-    subject,
-    html,
-    text,
-    siteName,
-    code,
-    type,
-  }
-
-  // Determine sending method
-  // Priority: MailChannels (free with CF Workers) > Custom SMTP relay > Dev console
+  const mailOptions = { from: config.from, to: email, subject, html, text, siteName, code, type }
   const isProduction = env && (env.NODE_ENV === 'production' || env.ENVIRONMENT === 'production')
 
-  if (isProduction) {
-    // In production, try MailChannels first (it's free on Cloudflare Workers)
-    // MailChannels requires DKIM setup on the sending domain
-    try {
-      console.log(`[mailer] Sending via MailChannels → ${email}`)
-      const result = await sendViaMailChannels(mailOptions)
-      return { ...result, method: 'mailchannels' }
-    } catch (err) {
-      console.warn(`[mailer] MailChannels failed: ${err.message}. Trying SMTP relay...`)
-
-      // Fall back to custom SMTP relay if configured
-      if (config.relayUrl && config.relayKey) {
-        try {
-          console.log(`[mailer] Sending via SMTP relay → ${email}`)
-          const result = await sendViaSmtpRelay(mailOptions, config)
-          return { ...result, method: 'smtp-relay' }
-        } catch (relayErr) {
-          console.error(`[mailer] SMTP relay also failed: ${relayErr.message}`)
-          throw Object.assign(
-            new Error(
-              `邮件发送失败：MailChannels 和 SMTP relay 均不可用。请检查邮件配置。原始错误: ${relayErr.message}`
-            ),
-            { code: 'EMAIL_SEND_FAILED', status: 500 }
-          )
-        }
-      }
-
-      // MailChannels failed — throw with specific code so caller can distinguish
-      throw Object.assign(
-        new Error(
-          `MailChannels 发送失败（域名 ${mailOptions.from.replace(/.*@/, '@')}）：${err.message}。MailChannels 需要发件域名配置 DKIM 记录 + SPF 记录。详见 https://support.mailchannels.com/`
-        ),
-        { code: 'EMAIL_SEND_FAILED', status: 500, originalError: err.message }
-      )
-    }
-  } else {
-    // Dev mode — log to console (matches original behavior)
+  if (!isProduction) {
     const result = await sendViaConsole(mailOptions)
     return { ...result, method: 'console' }
   }
-}
 
-/**
- * Diagnose SMTP connectivity.
- * Returns a human-readable status message.
- *
- * @param {object} env - Worker environment
- * @returns {Promise<object>} { ok, message, details }
- */
-export async function diagnoseSmtp(env) {
-  let dbSettings = {}
-  if (env && env.DB) {
-    dbSettings = await loadSmtpSettings(env.DB, env)
-  }
-  const config = getEffectiveConfig(dbSettings, env)
+  // ── Production: try channels in order ──
 
-  if (!config.host) {
-    return {
-      ok: false,
-      message: 'SMTP 未配置：未设置 SMTP 服务器地址。请在站点设置或环境变量中配置 SMTP_HOST。',
-      details: { config },
+  const errors = []
+
+  // Channel 1: MailChannels
+  if (config.mailchannelsKey) {
+    try {
+      console.log(`[mailer] MailChannels → ${email}`)
+      const result = await sendViaMailChannels(mailOptions, config.mailchannelsKey)
+      return { ...result, method: 'mailchannels' }
+    } catch (err) {
+      console.warn(`[mailer] MailChannels failed: ${err.message}`)
+      errors.push(`MailChannels: ${err.message}`)
     }
   }
 
+  // Channel 2: Resend
+  if (config.resendKey) {
+    try {
+      console.log(`[mailer] Resend → ${email}`)
+      const result = await sendViaResend(mailOptions, config.resendKey)
+      return { ...result, method: 'resend' }
+    } catch (err) {
+      console.warn(`[mailer] Resend failed: ${err.message}`)
+      errors.push(`Resend: ${err.message}`)
+    }
+  }
+
+  // Channel 3: Generic SMTP relay
+  if (config.relayUrl && config.relayKey) {
+    try {
+      console.log(`[mailer] SMTP Relay → ${email}`)
+      const result = await sendViaSmtpRelay(mailOptions, config.relayUrl, config.relayKey)
+      return { ...result, method: 'smtp-relay' }
+    } catch (err) {
+      console.warn(`[mailer] SMTP Relay failed: ${err.message}`)
+      errors.push(`SMTP Relay: ${err.message}`)
+    }
+  }
+
+  // Nothing worked
+  const errorDetail = errors.length > 0
+    ? `错误详情: ${errors.join('; ')}`
+    : '未配置任何邮件通道。请在站点设置中配置 MailChannels API Key 或 Resend API Key。'
+
+  throw Object.assign(new Error(errorDetail), {
+    code: 'EMAIL_SEND_FAILED',
+    status: 500,
+  })
+}
+
+/**
+ * ── SMTP diagnosis ──
+ */
+export async function diagnoseSmtp(env) {
+  const dbSettings = await loadEmailSettings(env && env.DB, env)
+  const config = getEffectiveConfig(dbSettings, env)
   const isProduction = env && (env.NODE_ENV === 'production' || env.ENVIRONMENT === 'production')
 
+  const available = []
+  if (config.mailchannelsKey) available.push('MailChannels')
+  if (config.resendKey) available.push('Resend')
+  if (config.relayUrl && config.relayKey) available.push('SMTP Relay')
+
   return {
-    ok: true,
+    ok: available.length > 0,
     message: isProduction
-      ? `SMTP 已配置：${config.host}:${config.port}（${config.secure ? 'SSL/TLS' : 'STARTTLS'}），使用 MailChannels 发送。`
-      : `开发模式：邮件将记录到控制台而非实际发送。配置：${config.host}:${config.port}`,
+      ? (available.length > 0
+          ? `邮件已配置：${available.join(' + ')}。发件地址：${config.from}`
+          : '邮件未配置：请在站点设置中配置 MailChannels 或 Resend API Key')
+      : `开发模式：邮件记录到控制台（发件地址: ${config.from}）`,
     details: {
-      host: config.host,
-      port: config.port,
-      secure: config.secure,
       from: config.from,
+      channels: available,
       isProduction,
     },
   }
