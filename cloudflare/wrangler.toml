@@ -1,23 +1,64 @@
-# NAX - Cloudflare Pages 配置
-# 此文件为参考配置，实际使用时复制到项目根目录或通过 Wrangler CLI 使用
+# NAX - Cloudflare Workers + D1 + Pages 配置
+# 全栈部署：Worker 处理 /api/*，Pages 服务前端静态资源，D1 替代 MySQL
 
 name = "nax-nav"
+main = "cloudflare/worker/index.js"
 compatibility_date = "2025-06-13"
 
-# Pages 构建配置
-[build]
-command = "npm run build"
-output_directory = "dist"
+# ── D1 数据库 ──────────────────────────────────────
+# 首次部署前需先创建 D1 数据库：
+#   npx wrangler d1 create nax-db
+# 然后执行迁移：
+#   npx wrangler d1 execute nax-db --file=cloudflare/migrations/0001_initial.sql
+# 列出已有数据库：
+#   npx wrangler d1 list
 
-# 环境变量（敏感值请在 Cloudflare Dashboard 中设置）
+[[d1_databases]]
+binding = "DB"
+database_name = "nax-db"
+database_id = "nax-db-id"
+
+# ── 环境变量 ──────────────────────────────────────
+# 敏感值请在 Cloudflare Dashboard > Workers & Pages > nax-nav > Settings > Variables 中设置
+# Dashboard 中设置的值会覆盖此处的 vars（如果同名）
 [vars]
-# API_ORIGIN 应在 Cloudflare Dashboard 环境变量中设置，不要写在这里
-# API_ORIGIN = "https://your-backend-server.com"
+# JWT 签名密钥 — 生产环境必须覆盖默认值
+# JWT_SECRET = "your-random-64-char-secret-here"
+# NODE_ENV = "production"
+# CORS_ORIGINS = "https://your-domain.com,https://www.your-domain.com"
+# SITE_NAME = "极客全栈导航站"
 
-# 开发环境
+# ── Worker 路由 ────────────────────────────────────
+# 所有 /api/* 请求由 Worker 处理
+# 前端静态资源由 Cloudflare Pages 或 Worker 的 assets 处理
+
+# ── 可观测性 ───────────────────────────────────────
+[observability]
+enabled = true
+
+# ── 开发环境 ──────────────────────────────────────
 [env.dev]
 name = "nax-nav-dev"
+compatibility_date = "2025-06-13"
 
-# 生产环境
+[[env.dev.d1_databases]]
+binding = "DB"
+database_name = "nax-db-dev"
+database_id = "nax-db-dev-id"
+
+[env.dev.vars]
+# JWT_SECRET = "dev-secret-do-not-use-in-production"
+
+# ── 生产环境 ──────────────────────────────────────
 [env.production]
-name = "nax-nav"
+name = "nax-nav-prod"
+compatibility_date = "2025-06-13"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "nax-db-prod"
+database_id = "nax-db-prod-id"
+
+[env.production.vars]
+NODE_ENV = "production"
+# JWT_SECRET must be set in Cloudflare Dashboard, NOT here
