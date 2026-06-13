@@ -52,6 +52,7 @@ export function useTheme() {
     { id: 'mint', label: '薄荷清风', icon: 'Leaf' },
     { id: 'obsidian', label: '暗黑钛金', icon: 'Moon' },
     { id: 'glass', label: '奢华玻璃', icon: 'Sparkles' },
+    { id: 'glass-light', label: '玻璃光韵', icon: 'Sparkles' },
     { id: 'midnight', label: '午夜蓝调', icon: 'Cloud' },
     { id: 'cyberpunk', label: '赛博朋克', icon: 'Zap' },
     { id: 'forest', label: '翡翠森林', icon: 'TreePine' },

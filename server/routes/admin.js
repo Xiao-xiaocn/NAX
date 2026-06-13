@@ -671,8 +671,8 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
 
     // Default theme
     if (default_theme !== undefined) {
-      if (!['apple', 'sakura', 'mint', 'obsidian', 'glass', 'midnight', 'cyberpunk', 'forest', 'brutal'].includes(default_theme)) {
-        return res.status(400).json({ error: 'default_theme 必须为 apple, sakura, mint, obsidian, glass, midnight, cyberpunk, forest 或 brutal' })
+      if (!['apple', 'sakura', 'mint', 'obsidian', 'glass', 'glass-light', 'midnight', 'cyberpunk', 'forest', 'brutal'].includes(default_theme)) {
+        return res.status(400).json({ error: 'default_theme 必须为 apple, sakura, mint, obsidian, glass, glass-light, midnight, cyberpunk, forest 或 brutal' })
       }
       updates.push(['default_theme', default_theme])
     }
