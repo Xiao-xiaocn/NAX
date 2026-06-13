@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, computed, onMounted, inject } from 'vue'
 import { X, Hash, Loader2 } from '@lucide/vue'
+import CustomSelect from '../CustomSelect.vue'
 import {
   Brain, GitFork, Component, Palette, Cloud,
   Sparkles, Zap, BookOpen, MessageCircle, Package,
@@ -46,6 +47,15 @@ watch(url, (newUrl) => {
 // ── Auth (for AI permission check) ─────────────
 const auth = inject('auth', null)
 const canUseAI = computed(() => auth?.canUseAI?.value ?? true)
+
+const categoryOptions = computed(() =>
+  props.categories.map(c => ({ value: c.id, label: c.label }))
+)
+
+const protocolOptions = [
+  { value: 'https://', label: 'https://' },
+  { value: 'http://', label: 'http://' },
+]
 
 // ── AI Autocomplete ────────────────────────────
 const aiLoading = ref(false)
@@ -296,12 +306,7 @@ async function handleSubmit() {
             </div>
             <div class="space-y-1">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">分类</label>
-              <select v-model="categoryId"
-                class="w-full px-3 py-2 rounded-lg border text-xs font-medium outline-none cursor-pointer focus:shadow-[0_0_0_1px_var(--accent)]"
-                :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }">
-                <option value="" disabled>选择分类...</option>
-                <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
-              </select>
+              <CustomSelect v-model="categoryId" :options="categoryOptions" placeholder="选择分类..." />
             </div>
           </div>
 
@@ -309,13 +314,7 @@ async function handleSubmit() {
           <div class="space-y-1">
             <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">URL</label>
             <div class="flex gap-0">
-              <select v-model="protocol"
-                class="shrink-0 px-2 py-2 rounded-l-lg border border-r-0 text-xs font-medium outline-none cursor-pointer"
-                style="background-color: var(--bg-input); border-color: var(--border-input); color: var(--text-primary);"
-              >
-                <option value="https://">https://</option>
-                <option value="http://">http://</option>
-              </select>
+              <CustomSelect v-model="protocol" :options="protocolOptions" class="protocol-select" />
               <input v-model="url" type="text" placeholder="example.com"
                 class="flex-1 min-w-0 px-3 py-2 rounded-r-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)]"
                 :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
@@ -436,6 +435,15 @@ async function handleSubmit() {
 }
 .no-scrollbar-form::-webkit-scrollbar {
   display: none;
+}
+
+/* Protocol CustomSelect — compact, left-rounded, no right border (blends with URL input) */
+.protocol-select .custom-select-trigger {
+  flex-shrink: 0;
+  padding: 0.5rem 0.5rem;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right: 0;
 }
 </style>
 

@@ -4,6 +4,7 @@ import {
   Bot, Sparkles, Eye, EyeOff, Save, Loader2,
   Globe, Server, Cpu,
 } from '@lucide/vue'
+import CustomSelect from '../CustomSelect.vue'
 
 // ── Provider configs ──────────────────────────
 
@@ -59,6 +60,12 @@ const modelOptions = computed(() => {
   const p = currentProvider.value
   if (p.models.length === 0) return []
   return p.models
+})
+
+const selectModelOptions = computed(() => {
+  const opts = modelOptions.value.map(m => ({ value: m, label: m }))
+  opts.push({ value: '__custom__', label: '自定义模型...' })
+  return opts
 })
 
 const isCustomModel = computed(() => {
@@ -331,22 +338,12 @@ function showToast(msg, type = 'success') {
                 模型
               </label>
               <div class="flex items-center gap-2">
-                <div class="relative flex-1" v-if="modelOptions.length > 0">
-                  <div class="absolute inset-y-0 left-3 flex items-center pointer-events-none">
-                    <Cpu :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" />
-                  </div>
-                  <select
-                    v-model="model"
-                    class="w-full pl-8 pr-3 py-2 rounded-lg border text-xs font-medium outline-none cursor-pointer appearance-none transition-all duration-200 focus:shadow-[0_0_0_1px_var(--accent)]"
-                    :style="{
-                      backgroundColor: 'var(--bg-input)',
-                      borderColor: isCustomModel ? 'var(--accent)' : 'var(--border-input)',
-                      color: 'var(--text-primary)',
-                    }"
-                  >
-                    <option v-for="m in modelOptions" :key="m" :value="m">{{ m }}</option>
-                    <option value="__custom__">自定义模型...</option>
-                  </select>
+                <div class="flex-1" v-if="modelOptions.length > 0">
+                  <CustomSelect v-model="model" :options="selectModelOptions" placeholder="选择模型...">
+                    <template #prefix>
+                      <Cpu :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" class="shrink-0" />
+                    </template>
+                  </CustomSelect>
                 </div>
                 <input
                   v-if="isCustomModel || modelOptions.length === 0"

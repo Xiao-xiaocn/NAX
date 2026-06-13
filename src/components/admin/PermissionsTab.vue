@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, computed } from 'vue'
 import { Shield, Save, AlertTriangle, Check } from '@lucide/vue'
+import CustomSelect from '../CustomSelect.vue'
 
 const SESSION_KEY = 'nax-session'
 
@@ -32,6 +33,13 @@ const perms = ref({
 
 const selectedUser = computed(() =>
   users.value.find(u => u.id === selectedUserId.value)
+)
+
+const userOptions = computed(() =>
+  users.value.map(u => ({
+    value: u.id,
+    label: `${u.username} (${u.email}) ${u.is_super_admin ? '[超级管理员]' : u.is_admin ? '[管理员]' : ''}`,
+  }))
 )
 
 // ── Fetch users ────────────────────────────────
@@ -144,20 +152,7 @@ fetchUsers()
         </label>
       </div>
 
-      <select
-        v-model="selectedUserId"
-        class="w-full px-3 py-2.5 rounded-lg border text-xs font-semibold outline-none cursor-pointer transition-all duration-200"
-        :style="{
-          backgroundColor: 'var(--bg-input)',
-          borderColor: 'var(--border-input)',
-          color: 'var(--text-primary)',
-        }"
-      >
-        <option :value="null" disabled>选择用户...</option>
-        <option v-for="user in users" :key="user.id" :value="user.id">
-          {{ user.username }} ({{ user.email }}) {{ user.is_super_admin ? '[超级管理员]' : user.is_admin ? '[管理员]' : '' }}
-        </option>
-      </select>
+      <CustomSelect v-model="selectedUserId" :options="userOptions" placeholder="选择用户..." />
 
       <p v-if="loading" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">加载中...</p>
     </div>
