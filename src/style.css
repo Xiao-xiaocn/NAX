@@ -332,14 +332,14 @@
    Theme: Glass Light (Liquid Glass) — Light
    ============================================ */
 [data-theme="glass-light"] {
-  --bg-primary: #F7F2ED;
-  --bg-secondary: rgba(245, 235, 222, 0.60);
-  --bg-card: rgba(255, 254, 252, 0.42);
-  --bg-card-hover: rgba(255, 254, 252, 0.65);
-  --bg-input: rgba(248, 238, 228, 0.52);
-  --bg-input-focus: rgba(248, 238, 228, 0.80);
+  --bg-primary: #F9F5F0;
+  --bg-secondary: rgba(248, 240, 230, 0.68);
+  --bg-card: rgba(255, 255, 254, 0.55);
+  --bg-card-hover: rgba(255, 255, 254, 0.75);
+  --bg-input: rgba(250, 243, 235, 0.58);
+  --bg-input-focus: rgba(250, 243, 235, 0.85);
   --bg-badge: rgba(120, 86, 220, 0.10);
-  --bg-overlay: rgba(247, 242, 237, 0.45);
+  --bg-overlay: rgba(249, 245, 240, 0.50);
 
   --text-primary: #1C1822;
   --text-secondary: #524D5A;
@@ -375,7 +375,7 @@
   --btn-secondary-text: #524D5A;
   --btn-secondary-hover: rgba(120, 86, 220, 0.14);
 
-  --navbar-bg: rgba(247, 242, 237, 0.50);
+  --navbar-bg: rgba(249, 245, 240, 0.50);
   --navbar-border: rgba(0, 0, 0, 0.03);
   --navbar-blur: 24px;
 
