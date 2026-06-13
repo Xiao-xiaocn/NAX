@@ -66,6 +66,130 @@
 }
 
 /* ============================================
+   Theme: Sakura (Cherry Blossom) — Light
+   ============================================ */
+[data-theme="sakura"] {
+  --bg-primary: #FFF5F6;
+  --bg-secondary: #FFFAFB;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #FFF8F9;
+  --bg-input: #FFFFFF;
+  --bg-input-focus: #FFFFFF;
+  --bg-badge: rgba(244, 114, 140, 0.08);
+  --bg-overlay: rgba(255, 245, 246, 0.72);
+
+  --text-primary: #2D1A20;
+  --text-secondary: #5C3D45;
+  --text-muted: #8E6B74;
+  --text-placeholder: #B899A2;
+  --text-inverse: #FFF5F6;
+
+  --border-color: #F0DCE1;
+  --border-input: #E8CFD5;
+  --border-input-focus: #E8A0AE;
+  --border-card: rgba(0, 0, 0, 0.04);
+
+  --accent: #F26B8A;
+  --accent-hover: #F589A3;
+  --accent-soft: rgba(242, 107, 138, 0.10);
+  --accent-glow: rgba(242, 107, 138, 0.18);
+
+  --shadow-card: 0 1px 2px rgba(180, 130, 145, 0.05), 0 1px 3px rgba(180, 130, 145, 0.06);
+  --shadow-card-hover: 0 8px 24px rgba(180, 130, 145, 0.10), 0 2px 8px rgba(180, 130, 145, 0.06);
+  --shadow-input: 0 1px 2px rgba(180, 130, 145, 0.05);
+  --shadow-input-focus: 0 0 0 3px rgba(242, 107, 138, 0.14), 0 1px 2px rgba(180, 130, 145, 0.06);
+
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
+  --radius-full: 9999px;
+
+  --btn-primary-bg: #F26B8A;
+  --btn-primary-text: #FFFFFF;
+  --btn-primary-hover: #F589A3;
+  --btn-secondary-bg: rgba(242, 107, 138, 0.08);
+  --btn-secondary-text: #5C3D45;
+  --btn-secondary-hover: rgba(242, 107, 138, 0.14);
+
+  --navbar-bg: rgba(255, 245, 246, 0.72);
+  --navbar-border: rgba(240, 220, 225, 0.80);
+  --navbar-blur: 20px;
+
+  --icon-color: #5C3D45;
+  --divider-color: rgba(240, 220, 225, 0.80);
+
+  --transition-theme: 500ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dot-color: #F26B8A;
+  --kbd-bg: rgba(242, 107, 138, 0.06);
+  --kbd-text: #8E6B74;
+  --kbd-border: rgba(240, 220, 225, 0.80);
+}
+
+/* ============================================
+   Theme: Mint Breeze — Light
+   ============================================ */
+[data-theme="mint"] {
+  --bg-primary: #F2F9F7;
+  --bg-secondary: #F7FCFA;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F4FAF7;
+  --bg-input: #FFFFFF;
+  --bg-input-focus: #FFFFFF;
+  --bg-badge: rgba(46, 196, 138, 0.08);
+  --bg-overlay: rgba(242, 249, 247, 0.72);
+
+  --text-primary: #1A2D26;
+  --text-secondary: #3D5C50;
+  --text-muted: #6B8E80;
+  --text-placeholder: #99B8AA;
+  --text-inverse: #F2F9F7;
+
+  --border-color: #DCE8E3;
+  --border-input: #CFE2DA;
+  --border-input-focus: #8ECCB4;
+  --border-card: rgba(0, 0, 0, 0.04);
+
+  --accent: #2EC48A;
+  --accent-hover: #48D9A2;
+  --accent-soft: rgba(46, 196, 138, 0.10);
+  --accent-glow: rgba(46, 196, 138, 0.18);
+
+  --shadow-card: 0 1px 2px rgba(100, 160, 140, 0.05), 0 1px 3px rgba(100, 160, 140, 0.06);
+  --shadow-card-hover: 0 8px 24px rgba(100, 160, 140, 0.10), 0 2px 8px rgba(100, 160, 140, 0.06);
+  --shadow-input: 0 1px 2px rgba(100, 160, 140, 0.05);
+  --shadow-input-focus: 0 0 0 3px rgba(46, 196, 138, 0.14), 0 1px 2px rgba(100, 160, 140, 0.06);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  --btn-primary-bg: #1A2D26;
+  --btn-primary-text: #FFFFFF;
+  --btn-primary-hover: #3D5C50;
+  --btn-secondary-bg: rgba(46, 196, 138, 0.08);
+  --btn-secondary-text: #1A2D26;
+  --btn-secondary-hover: rgba(46, 196, 138, 0.14);
+
+  --navbar-bg: rgba(242, 249, 247, 0.72);
+  --navbar-border: rgba(220, 232, 227, 0.80);
+  --navbar-blur: 20px;
+
+  --icon-color: #3D5C50;
+  --divider-color: rgba(220, 232, 227, 0.80);
+
+  --transition-theme: 500ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dot-color: #2EC48A;
+  --kbd-bg: rgba(46, 196, 138, 0.06);
+  --kbd-text: #6B8E80;
+  --kbd-border: rgba(220, 232, 227, 0.80);
+}
+
+/* ============================================
    Theme: Obsidian (Dark Titanium)
    ============================================ */
 [data-theme="obsidian"] {
@@ -187,6 +311,192 @@
   --kbd-bg: rgba(255, 255, 255, 0.06);
   --kbd-text: #CBD5E1;
   --kbd-border: rgba(255, 255, 255, 0.08);
+}
+
+/* ============================================
+   Theme: Midnight Blue — Dark
+   ============================================ */
+[data-theme="midnight"] {
+  --bg-primary: #0B0E1E;
+  --bg-secondary: #111527;
+  --bg-card: rgba(20, 25, 50, 0.55);
+  --bg-card-hover: rgba(20, 25, 50, 0.82);
+  --bg-input: rgba(20, 25, 50, 0.65);
+  --bg-input-focus: rgba(20, 25, 50, 0.90);
+  --bg-badge: rgba(129, 170, 255, 0.08);
+  --bg-overlay: rgba(11, 14, 30, 0.72);
+
+  --text-primary: #E8EDF5;
+  --text-secondary: #A4B4D4;
+  --text-muted: #6B7DA3;
+  --text-placeholder: #4A5B7E;
+  --text-inverse: #0B0E1E;
+
+  --border-color: rgba(129, 170, 255, 0.08);
+  --border-input: rgba(129, 170, 255, 0.12);
+  --border-input-focus: rgba(129, 170, 255, 0.50);
+  --border-card: rgba(129, 170, 255, 0.06);
+
+  --accent: #6B9FFF;
+  --accent-hover: #8CB8FF;
+  --accent-soft: rgba(107, 159, 255, 0.12);
+  --accent-glow: rgba(107, 159, 255, 0.22);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-card-hover: 0 12px 28px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(129, 170, 255, 0.06);
+  --shadow-input: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-input-focus: 0 0 0 2px rgba(107, 159, 255, 0.22), 0 0 20px rgba(107, 159, 255, 0.08);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  --btn-primary-bg: #6B9FFF;
+  --btn-primary-text: #0B0E1E;
+  --btn-primary-hover: #8CB8FF;
+  --btn-secondary-bg: rgba(129, 170, 255, 0.08);
+  --btn-secondary-text: #E8EDF5;
+  --btn-secondary-hover: rgba(129, 170, 255, 0.14);
+
+  --navbar-bg: rgba(11, 14, 30, 0.72);
+  --navbar-border: rgba(129, 170, 255, 0.06);
+  --navbar-blur: 20px;
+
+  --icon-color: #A4B4D4;
+  --divider-color: rgba(129, 170, 255, 0.06);
+
+  --transition-theme: 500ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dot-color: #6B9FFF;
+  --kbd-bg: rgba(129, 170, 255, 0.06);
+  --kbd-text: #A4B4D4;
+  --kbd-border: rgba(129, 170, 255, 0.08);
+}
+
+/* ============================================
+   Theme: Cyberpunk — Dark
+   ============================================ */
+[data-theme="cyberpunk"] {
+  --bg-primary: #0A0A0A;
+  --bg-secondary: #0F0F0F;
+  --bg-card: rgba(20, 20, 20, 0.60);
+  --bg-card-hover: rgba(28, 28, 28, 0.88);
+  --bg-input: rgba(20, 20, 20, 0.70);
+  --bg-input-focus: rgba(28, 28, 28, 0.92);
+  --bg-badge: rgba(236, 255, 51, 0.10);
+  --bg-overlay: rgba(10, 10, 10, 0.72);
+
+  --text-primary: #F0F0E8;
+  --text-secondary: #C0C0B0;
+  --text-muted: #787868;
+  --text-placeholder: #505048;
+  --text-inverse: #0A0A0A;
+
+  --border-color: rgba(236, 255, 51, 0.10);
+  --border-input: rgba(236, 255, 51, 0.16);
+  --border-input-focus: rgba(236, 255, 51, 0.55);
+  --border-card: rgba(236, 255, 51, 0.08);
+
+  --accent: #ECFF33;
+  --accent-hover: #F0FF66;
+  --accent-soft: rgba(236, 255, 51, 0.12);
+  --accent-glow: rgba(236, 255, 51, 0.22);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.30);
+  --shadow-card-hover: 0 12px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(236, 255, 51, 0.12);
+  --shadow-input: 0 1px 2px rgba(0, 0, 0, 0.30);
+  --shadow-input-focus: 0 0 0 2px rgba(236, 255, 51, 0.25), 0 0 30px rgba(236, 255, 51, 0.10);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-full: 4px;
+
+  --btn-primary-bg: #ECFF33;
+  --btn-primary-text: #0A0A0A;
+  --btn-primary-hover: #F0FF66;
+  --btn-secondary-bg: rgba(236, 255, 51, 0.08);
+  --btn-secondary-text: #F0F0E8;
+  --btn-secondary-hover: rgba(236, 255, 51, 0.16);
+
+  --navbar-bg: rgba(10, 10, 10, 0.72);
+  --navbar-border: rgba(236, 255, 51, 0.08);
+  --navbar-blur: 20px;
+
+  --icon-color: #ECFF33;
+  --divider-color: rgba(236, 255, 51, 0.08);
+
+  --transition-theme: 350ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dot-color: #ECFF33;
+  --kbd-bg: rgba(236, 255, 51, 0.06);
+  --kbd-text: #C0C0B0;
+  --kbd-border: rgba(236, 255, 51, 0.12);
+}
+
+/* ============================================
+   Theme: Emerald Forest — Dark
+   ============================================ */
+[data-theme="forest"] {
+  --bg-primary: #0A1210;
+  --bg-secondary: #0E1815;
+  --bg-card: rgba(18, 28, 24, 0.55);
+  --bg-card-hover: rgba(18, 28, 24, 0.84);
+  --bg-input: rgba(18, 28, 24, 0.65);
+  --bg-input-focus: rgba(18, 28, 24, 0.90);
+  --bg-badge: rgba(72, 199, 142, 0.08);
+  --bg-overlay: rgba(10, 18, 16, 0.72);
+
+  --text-primary: #E8F2EC;
+  --text-secondary: #A4CCB8;
+  --text-muted: #6BA084;
+  --text-placeholder: #4A7A5E;
+  --text-inverse: #0A1210;
+
+  --border-color: rgba(72, 199, 142, 0.08);
+  --border-input: rgba(72, 199, 142, 0.12);
+  --border-input-focus: rgba(72, 199, 142, 0.50);
+  --border-card: rgba(72, 199, 142, 0.06);
+
+  --accent: #48C78E;
+  --accent-hover: #5FE0A8;
+  --accent-soft: rgba(72, 199, 142, 0.12);
+  --accent-glow: rgba(72, 199, 142, 0.22);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-card-hover: 0 12px 28px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(72, 199, 142, 0.06);
+  --shadow-input: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-input-focus: 0 0 0 2px rgba(72, 199, 142, 0.22), 0 0 20px rgba(72, 199, 142, 0.08);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  --btn-primary-bg: #48C78E;
+  --btn-primary-text: #0A1210;
+  --btn-primary-hover: #5FE0A8;
+  --btn-secondary-bg: rgba(72, 199, 142, 0.08);
+  --btn-secondary-text: #E8F2EC;
+  --btn-secondary-hover: rgba(72, 199, 142, 0.14);
+
+  --navbar-bg: rgba(10, 18, 16, 0.72);
+  --navbar-border: rgba(72, 199, 142, 0.06);
+  --navbar-blur: 20px;
+
+  --icon-color: #A4CCB8;
+  --divider-color: rgba(72, 199, 142, 0.06);
+
+  --transition-theme: 500ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dot-color: #48C78E;
+  --kbd-bg: rgba(72, 199, 142, 0.06);
+  --kbd-text: #A4CCB8;
+  --kbd-border: rgba(72, 199, 142, 0.08);
 }
 
 /* ============================================

@@ -1210,7 +1210,7 @@ onMounted(() => {
           <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🎨 默认主题</h3>
           <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">新用户首次访问时使用的默认主题外观。</p>
           <div class="flex items-center gap-3 flex-wrap">
-            <label v-for="t in [{id:'apple',label:'Apple 极简'},{id:'obsidian',label:'暗黑钛金'},{id:'glass',label:'奢华玻璃'},{id:'brutal',label:'新残酷主义'}]" :key="t.id"
+            <label v-for="t in [{id:'apple',label:'苹果极简'},{id:'sakura',label:'樱花物语'},{id:'mint',label:'薄荷清风'},{id:'obsidian',label:'暗黑钛金'},{id:'glass',label:'奢华玻璃'},{id:'midnight',label:'午夜蓝调'},{id:'cyberpunk',label:'赛博朋克'},{id:'forest',label:'翡翠森林'},{id:'brutal',label:'新残酷主义'}]" :key="t.id"
               class="flex items-center gap-2 cursor-pointer">
               <input v-model="defaultTheme" :value="t.id" type="radio" class="radio-accent" />
               <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">{{ t.label }}</span>
