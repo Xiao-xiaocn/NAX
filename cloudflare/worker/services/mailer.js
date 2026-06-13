@@ -288,12 +288,34 @@ async function sendViaConsole({ from, to, subject, html, siteName, code, type })
  * @param {object} env - Environment variables
  * @returns {object} { host, port, user, pass, from, secure, relayUrl }
  */
+/**
+ * Extract the first real domain from CORS_ORIGINS for use as default sender domain.
+ */
+function getDefaultSenderDomain(env) {
+  const corsOrigins = (env && env.CORS_ORIGINS) || ''
+  // Try to extract first non-wildcard domain
+  const parts = corsOrigins.split(/[,，\s]+/).filter(Boolean)
+  for (const part of parts) {
+    // Skip wildcard patterns like "*.xgoto.tech"
+    if (part.startsWith('*.')) {
+      return part.slice(2)
+    }
+    // Extract domain from full URL
+    try {
+      const url = new URL(part.trim())
+      return url.hostname.replace(/^www\./, '')
+    } catch {}
+  }
+  return ''
+}
+
 function getEffectiveConfig(dbSettings, env) {
   const host = dbSettings.smtp_host || (env && env.SMTP_HOST) || ''
   const port = parseInt(dbSettings.smtp_port || (env && env.SMTP_PORT) || '587', 10)
   const user = dbSettings.smtp_user || (env && env.SMTP_USER) || ''
   const pass = dbSettings.smtp_pass || (env && env.SMTP_PASS) || ''
-  const from = dbSettings.smtp_from || (env && env.SMTP_FROM) || user || 'noreply@nax-nav.local'
+  const defaultDomain = getDefaultSenderDomain(env)
+  const from = dbSettings.smtp_from || (env && env.SMTP_FROM) || user || (defaultDomain ? `noreply@${defaultDomain}` : 'noreply@nax-nav.local')
   const secure = resolveSecure(port, dbSettings.smtp_secure, env)
   const relayUrl = dbSettings.smtp_relay_url || (env && env.SMTP_RELAY_URL) || ''
   const relayKey = dbSettings.smtp_relay_key || (env && env.SMTP_RELAY_KEY) || ''
@@ -372,12 +394,12 @@ export async function sendVerificationEmail(env, email, code, type = 'register')
         }
       }
 
-      // No relay configured either — throw
+      // No relay configured either — throw with helpful message
       throw Object.assign(
         new Error(
-          '邮件服务未配置：生产环境必须配置 SMTP 或 MailChannels。请在站点设置中配置 SMTP。'
+          `邮件发送失败。MailChannels API 错误: ${err.message}。请在站点设置中配置 SMTP 服务器，或确保域名已配置 MailChannels DKIM 记录。`
         ),
-        { code: 'ESMTP_NOT_CONFIGURED', status: 500 }
+        { code: 'EMAIL_SEND_FAILED', status: 500 }
       )
     }
   } else {
