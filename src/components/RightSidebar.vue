@@ -2,7 +2,7 @@
 import { inject, ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   X, Settings, User, Palette, LogIn, LogOut, UserPlus,
-  Monitor, Moon, Sparkles, Zap, Search, Check, EyeOff, Eye,
+  Search, Check, EyeOff, Eye, ChevronDown,
   MousePointerClick, Clock, LayoutGrid,
 } from '@lucide/vue'
 import { useSidebar } from '../composables/useSidebar'
@@ -20,7 +20,7 @@ const { searchEngine, searchEngines, setSearchEngine } = inject('search')
 const { customizationEnabled, fetchNavData } = useNavData()
 const { gridColsMobile, gridColsDesktop, setGridColsMobile, setGridColsDesktop } = useGridColumns()
 
-const themeIconMap = { Monitor, Moon, Sparkles, Zap }
+const searchEnabled = computed(() => siteSettings?.searchEnabled?.value !== false)
 
 const savingPrefs = ref(false)
 
@@ -485,54 +485,31 @@ function handleLoginClick(tab) {
               </h4>
             </div>
 
-            <!-- Vertical theme list -->
-            <div class="space-y-1.5">
-              <button
-                v-for="t in themes"
-                :key="t.id"
-                :aria-pressed="currentTheme.value === t.id"
-                :aria-label="`切换至${t.label}主题`"
-                class="w-full flex items-center gap-3 px-4 py-3 text-sm font-semibold rounded-[var(--radius-md)] transition-all duration-250 cursor-pointer select-none border text-left"
+            <!-- Theme dropdown -->
+            <div class="relative">
+              <select
+                :value="currentTheme.value"
+                @change="setTheme(($event.target).value)"
+                class="w-full px-4 py-3 text-sm font-semibold rounded-[var(--radius-md)] border cursor-pointer transition-all duration-200 appearance-none pr-10"
                 :style="{
-                  backgroundColor: currentTheme.value === t.id ? 'var(--accent-soft)' : 'var(--bg-secondary)',
-                  color: currentTheme.value === t.id ? 'var(--accent)' : 'var(--text-secondary)',
-                  borderColor: currentTheme.value === t.id ? 'var(--accent)' : 'var(--border-card)',
-                }"
-                @click="setTheme(t.id)"
-                @mouseenter="(e) => {
-                  if (currentTheme.value !== t.id) {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
-                    e.currentTarget.style.color = 'var(--text-primary)';
-                  }
-                }"
-                @mouseleave="(e) => {
-                  if (currentTheme.value !== t.id) {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-secondary)';
-                    e.currentTarget.style.color = 'var(--text-secondary)';
-                  }
+                  backgroundColor: 'var(--bg-secondary)',
+                  color: 'var(--text-primary)',
+                  borderColor: 'var(--border-card)',
                 }"
               >
-                <component
-                  :is="themeIconMap[t.icon]"
-                  :size="18"
-                  :stroke-width="1.5"
-                  :color="currentTheme.value === t.id ? 'var(--accent)' : 'var(--icon-color)'"
-                  class="shrink-0"
-                />
-                <span class="truncate">{{ t.label }}</span>
-                <Check
-                  v-if="currentTheme.value === t.id"
-                  :size="14"
-                  :stroke-width="2.5"
-                  :color="'var(--accent)'"
-                  class="shrink-0 ml-auto"
-                />
-              </button>
+                <option v-for="t in themes" :key="t.id" :value="t.id">{{ t.label }}</option>
+              </select>
+              <ChevronDown
+                :size="16"
+                :stroke-width="2"
+                :color="'var(--text-muted)'"
+                class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              />
             </div>
           </section>
 
           <!-- ═══ Search Engine Section ═══ -->
-          <section class="space-y-3.5">
+          <section v-if="searchEnabled" class="space-y-3.5">
             <div class="flex items-center gap-2">
               <Search :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
               <h4
@@ -547,41 +524,26 @@ function handleLoginClick(tab) {
               在搜索框中按 <strong style="color: var(--text-primary)">Enter</strong> 将使用所选引擎搜索
             </p>
 
-            <!-- Search engine list -->
-            <div class="space-y-1">
-              <button
-                v-for="eng in searchEngines"
-                :key="eng.id"
-                :aria-pressed="searchEngine === eng.id"
-                class="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm font-medium rounded-[var(--radius-md)] transition-all duration-200 cursor-pointer select-none border text-left"
+            <!-- Search engine dropdown -->
+            <div class="relative">
+              <select
+                :value="searchEngine"
+                @change="setSearchEngine(($event.target).value)"
+                class="w-full px-4 py-3 text-sm font-semibold rounded-[var(--radius-md)] border cursor-pointer transition-all duration-200 appearance-none pr-10"
                 :style="{
-                  backgroundColor: searchEngine === eng.id ? 'var(--accent-soft)' : 'var(--bg-secondary)',
-                  color: searchEngine === eng.id ? 'var(--accent)' : 'var(--text-secondary)',
-                  borderColor: searchEngine === eng.id ? 'var(--accent)' : 'var(--border-card)',
-                }"
-                @click="setSearchEngine(eng.id)"
-                @mouseenter="(e) => {
-                  if (searchEngine !== eng.id) {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
-                    e.currentTarget.style.color = 'var(--text-primary)';
-                  }
-                }"
-                @mouseleave="(e) => {
-                  if (searchEngine !== eng.id) {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-secondary)';
-                    e.currentTarget.style.color = 'var(--text-secondary)';
-                  }
+                  backgroundColor: 'var(--bg-secondary)',
+                  color: 'var(--text-primary)',
+                  borderColor: 'var(--border-card)',
                 }"
               >
-                <span class="truncate">{{ eng.label }}</span>
-                <Check
-                  v-if="searchEngine === eng.id"
-                  :size="13"
-                  :stroke-width="2.5"
-                  :color="'var(--accent)'"
-                  class="shrink-0 ml-auto"
-                />
-              </button>
+                <option v-for="eng in searchEngines" :key="eng.id" :value="eng.id">{{ eng.label }}</option>
+              </select>
+              <ChevronDown
+                :size="16"
+                :stroke-width="2"
+                :color="'var(--text-muted)'"
+                class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              />
             </div>
           </section>
         </div>
