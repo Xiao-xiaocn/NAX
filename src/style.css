@@ -370,6 +370,18 @@ body {
   border-radius: 2px;
 }
 
+/* Text inputs: remove outline, keep border */
+input[type="text"]:focus-visible,
+input[type="password"]:focus-visible,
+input[type="email"]:focus-visible,
+input[type="search"]:focus-visible,
+input[type="url"]:focus-visible,
+input[type="number"]:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
 /* ============================================
    Selection
    ============================================ */
