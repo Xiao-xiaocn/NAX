@@ -2,9 +2,10 @@
 import { inject, ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   X, Settings, User, Palette, LogIn, LogOut, UserPlus,
-  Search, Check, EyeOff, Eye, ChevronDown,
+  Search, Check, EyeOff, Eye,
   MousePointerClick, Clock, LayoutGrid,
 } from '@lucide/vue'
+import CustomSelect from './CustomSelect.vue'
 import { useSidebar } from '../composables/useSidebar'
 import { useNavData } from '../composables/useNavData'
 import { useGridColumns } from '../composables/useGridColumns'
@@ -21,6 +22,9 @@ const { customizationEnabled, fetchNavData } = useNavData()
 const { gridColsMobile, gridColsDesktop, setGridColsMobile, setGridColsDesktop } = useGridColumns()
 
 const searchEnabled = computed(() => siteSettings?.searchEnabled?.value !== false)
+
+const themeOptions = computed(() => themes.map(t => ({ value: t.id, label: t.label })))
+const searchEngineOptions = computed(() => searchEngines.map(e => ({ value: e.id, label: e.label })))
 
 const savingPrefs = ref(false)
 
@@ -486,26 +490,12 @@ function handleLoginClick(tab) {
             </div>
 
             <!-- Theme dropdown -->
-            <div class="relative">
-              <select
-                :value="currentTheme.value"
-                @change="setTheme(($event.target).value)"
-                class="w-full px-4 py-3 text-sm font-semibold rounded-[var(--radius-md)] border cursor-pointer transition-all duration-200 appearance-none pr-10"
-                :style="{
-                  backgroundColor: 'var(--bg-secondary)',
-                  color: 'var(--text-primary)',
-                  borderColor: 'var(--border-card)',
-                }"
-              >
-                <option v-for="t in themes" :key="t.id" :value="t.id">{{ t.label }}</option>
-              </select>
-              <ChevronDown
-                :size="16"
-                :stroke-width="2"
-                :color="'var(--text-muted)'"
-                class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-            </div>
+            <CustomSelect
+              :model-value="currentTheme.value"
+              :options="themeOptions"
+              placeholder="选择主题"
+              @change="setTheme"
+            />
           </section>
 
           <!-- ═══ Search Engine Section ═══ -->
@@ -525,26 +515,12 @@ function handleLoginClick(tab) {
             </p>
 
             <!-- Search engine dropdown -->
-            <div class="relative">
-              <select
-                :value="searchEngine"
-                @change="setSearchEngine(($event.target).value)"
-                class="w-full px-4 py-3 text-sm font-semibold rounded-[var(--radius-md)] border cursor-pointer transition-all duration-200 appearance-none pr-10"
-                :style="{
-                  backgroundColor: 'var(--bg-secondary)',
-                  color: 'var(--text-primary)',
-                  borderColor: 'var(--border-card)',
-                }"
-              >
-                <option v-for="eng in searchEngines" :key="eng.id" :value="eng.id">{{ eng.label }}</option>
-              </select>
-              <ChevronDown
-                :size="16"
-                :stroke-width="2"
-                :color="'var(--text-muted)'"
-                class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-            </div>
+            <CustomSelect
+              :model-value="searchEngine"
+              :options="searchEngineOptions"
+              placeholder="选择搜索引擎"
+              @change="setSearchEngine"
+            />
           </section>
         </div>
 
