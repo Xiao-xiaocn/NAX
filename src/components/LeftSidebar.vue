@@ -76,8 +76,8 @@ function scrollTo(categoryId) {
     :style="{
       backgroundColor: 'var(--bg-secondary)',
       borderColor: 'var(--border-card)',
-      backdropFilter: 'blur(20px)',
-      WebkitBackdropFilter: 'blur(20px)',
+      backdropFilter: 'blur(20px) saturate(var(--card-saturate, 1))',
+      WebkitBackdropFilter: 'blur(20px) saturate(var(--card-saturate, 1))',
     }"
     role="navigation"
     aria-label="分类导航"

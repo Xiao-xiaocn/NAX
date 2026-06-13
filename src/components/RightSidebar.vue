@@ -123,6 +123,8 @@ function handleLoginClick(tab) {
         :style="{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-card)',
+          backdropFilter: 'blur(var(--card-blur, 0px)) saturate(var(--card-saturate, 1))',
+          WebkitBackdropFilter: 'blur(var(--card-blur, 0px)) saturate(var(--card-saturate, 1))',
         }"
         role="complementary"
         aria-label="用户设置"

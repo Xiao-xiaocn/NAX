@@ -333,13 +333,13 @@
    ============================================ */
 [data-theme="glass-light"] {
   --bg-primary: #F2E8E0;
-  --bg-secondary: #F8F0EB;
-  --bg-card: rgba(255, 255, 255, 0.28);
-  --bg-card-hover: rgba(255, 255, 255, 0.50);
-  --bg-input: rgba(255, 255, 255, 0.32);
-  --bg-input-focus: rgba(255, 255, 255, 0.62);
-  --bg-badge: rgba(120, 86, 220, 0.10);
-  --bg-overlay: rgba(242, 232, 224, 0.40);
+  --bg-secondary: rgba(248, 240, 235, 0.45);
+  --bg-card: rgba(255, 255, 255, 0.25);
+  --bg-card-hover: rgba(255, 255, 255, 0.48);
+  --bg-input: rgba(255, 255, 255, 0.30);
+  --bg-input-focus: rgba(255, 255, 255, 0.60);
+  --bg-badge: rgba(120, 86, 220, 0.12);
+  --bg-overlay: rgba(242, 232, 224, 0.35);
 
   --text-primary: #1A1620;
   --text-secondary: #504B58;
