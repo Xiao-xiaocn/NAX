@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-⚠️ **重要规则：每次修改代码必须新建 Git 分支 → 提交（仅本地）。不允许合并到 main，不允许推送到 GitHub，除非用户明确说"合并"或"推送"。已有未合并分支则继续在该分支修改。**
+⚠️ **重要规则：每次修改代码必须新建 Git 分支 → 提交（仅本地）。不允许合并到 main，不允许推送到 GitHub，除非用户明确说"合并"或"推送"。已有未合并分支则继续在该分支修改。合并完成后删除远程和本地新建的分支。**
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
