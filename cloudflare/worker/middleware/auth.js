@@ -186,20 +186,9 @@ export function revokeToken(token) {
   }
 }
 
-// Clean expired blacklist entries every hour
-// Workers may reuse the same isolate, so a setInterval is appropriate
-// We use a weak reference to avoid keeping the worker alive just for cleanup
-let cleanupInterval = null
-function ensureCleanup() {
-  if (cleanupInterval) return
-  cleanupInterval = setInterval(() => {
-    const now = Date.now()
-    for (const [token, expiry] of blacklist) {
-      if (now >= expiry) blacklist.delete(token)
-    }
-  }, 60 * 60 * 1000)
-}
-ensureCleanup()
+// Clean expired blacklist entries lazily — called inside verifyToken().
+// Cloudflare Workers disallow setInterval at module scope, so we clean
+// expired entries on each verification call instead.
 
 // ── Password helpers (PBKDF2-SHA512) ─────────────────
 
@@ -463,21 +452,16 @@ export function checkRateLimit(store, key, maxRequests, windowMs) {
 }
 
 /**
- * Clean up expired rate limit entries periodically.
+ * Clean up expired rate limit entries (lazy — called before checking limits).
+ * Cloudflare Workers disallow setInterval at module scope.
  */
-export function setupRateLimitCleanup(store, intervalMs = 5 * 60 * 1000) {
-  setInterval(() => {
-    const now = Date.now()
-    for (const [key, entry] of store) {
-      if (now >= entry.resetAt) store.delete(key)
-    }
-  }, intervalMs)
+export function cleanRateLimitStore(store) {
+  const now = Date.now()
+  for (const [key, entry] of store) {
+    if (now >= entry.resetAt) store.delete(key)
+  }
 }
 
 // Shared rate limit stores (exported so routes can use them)
 export const ipRateLimiter = new Map() // IP-based rate limiting
 export const accountRateLimiter = new Map() // Account-based rate limiting
-
-// Start cleanup
-setupRateLimitCleanup(ipRateLimiter)
-setupRateLimitCleanup(accountRateLimiter)

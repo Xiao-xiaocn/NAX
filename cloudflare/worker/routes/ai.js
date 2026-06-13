@@ -30,14 +30,8 @@ function checkRateLimit(userId) {
   return { allowed: true }
 }
 
-// Clean up expired entries every 5 minutes
-// Workers may reuse the same isolate, so setInterval is appropriate
-setInterval(() => {
-  const now = Date.now()
-  for (const [key, val] of rateLimitMap) {
-    if (now > val.resetAt) rateLimitMap.delete(key)
-  }
-}, 300_000)
+// Cleanup is performed lazily in checkRateLimit instead
+// (Cloudflare Workers disallow setInterval at module scope)
 
 // ── AI config loader ─────────────────────────────
 

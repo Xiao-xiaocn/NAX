@@ -2,7 +2,7 @@
 # 全栈部署：Worker 处理 /api/*，Pages 服务前端静态资源，D1 替代 MySQL
 
 name = "nax-nav"
-main = "cloudflare/worker/index.js"
+main = "worker/index.js"
 compatibility_date = "2025-06-13"
 
 # ── D1 数据库 ──────────────────────────────────────
@@ -15,8 +15,8 @@ compatibility_date = "2025-06-13"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "nax-db"
-database_id = "nax-db-id"
+database_name = "nax-db-prod"
+database_id = "741a02ff-204e-4c46-b98f-a89cf47b2347"
 
 # ── 环境变量 ──────────────────────────────────────
 # 敏感值请在 Cloudflare Dashboard > Workers & Pages > nax-nav > Settings > Variables 中设置
@@ -57,8 +57,8 @@ compatibility_date = "2025-06-13"
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "nax-db-prod"
-database_id = "nax-db-prod-id"
+database_id = "741a02ff-204e-4c46-b98f-a89cf47b2347"
 
 [env.production.vars]
 NODE_ENV = "production"
-# JWT_SECRET must be set in Cloudflare Dashboard, NOT here
+JWT_SECRET = "USq596tOrAr3Q6p1FsqPsr7xXYL6jWlnhbefl014CsEHlLVEVZlgX-axMPg9xNsg"

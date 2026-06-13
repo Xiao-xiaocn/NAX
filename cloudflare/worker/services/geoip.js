@@ -79,14 +79,10 @@ async function processQueue() {
 async function resolveSingleIP(ip) {
   lastRequestTime = Date.now()
   try {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 5000)
-
     const res = await fetch(
       `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=country,regionName,city&lang=zh-CN`,
-      { signal: controller.signal },
+      { signal: AbortSignal.timeout(5000) },
     )
-    clearTimeout(timeout)
 
     if (!res.ok) return '未知'
     const data = await res.json()

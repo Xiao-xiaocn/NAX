@@ -66,8 +66,8 @@ function cleanupRateLimiters() {
     else loginFailLog.set(id, filtered)
   }
 }
-// Workers support setInterval in the global scope; it runs on each instance
-setInterval(cleanupRateLimiters, 300_000)
+// Cleanup is performed lazily in isIpRateLimited / isAccountLoginLimited instead
+// (Cloudflare Workers disallow setInterval at module scope)
 
 // ── Helpers ───────────────────────────────────────
 
