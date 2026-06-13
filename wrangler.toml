@@ -1,0 +1,13 @@
+# NAX - Wrangler 配置（Cloudflare Pages）
+# 此文件放在项目根目录，供 Cloudflare Pages Git 集成和 Wrangler CLI 使用
+
+name = "nax-nav"
+compatibility_date = "2025-06-13"
+pages_build_output_dir = "dist"
+
+# 环境变量
+# ⚠️ API_ORIGIN 包含敏感信息，请在 Cloudflare Dashboard 中设置：
+#   Workers & Pages → nax-nav → Settings → Environment variables
+#   变量名: API_ORIGIN
+#   值: 你的后端服务器地址（例如 https://api.yourdomain.com）
+#   环境: Production + Preview

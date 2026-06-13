@@ -1,0 +1,6 @@
+# Cloudflare Pages 路由规则
+# 优先级: Functions > 静态文件 > _redirects
+
+# SPA 回退 — 所有路径返回 index.html（Vue Router history 模式）
+# /api/* 由 functions/api/[[path]].js 自动拦截，不受此影响
+/*  /index.html  200

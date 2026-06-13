@@ -1,0 +1,23 @@
+# NAX - Cloudflare Pages 配置
+# 此文件为参考配置，实际使用时复制到项目根目录或通过 Wrangler CLI 使用
+
+name = "nax-nav"
+compatibility_date = "2025-06-13"
+
+# Pages 构建配置
+[build]
+command = "npm run build"
+output_directory = "dist"
+
+# 环境变量（敏感值请在 Cloudflare Dashboard 中设置）
+[vars]
+# API_ORIGIN 应在 Cloudflare Dashboard 环境变量中设置，不要写在这里
+# API_ORIGIN = "https://your-backend-server.com"
+
+# 开发环境
+[env.dev]
+name = "nax-nav-dev"
+
+# 生产环境
+[env.production]
+name = "nax-nav"
