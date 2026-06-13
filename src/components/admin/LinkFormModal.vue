@@ -313,14 +313,11 @@ async function handleSubmit() {
           <!-- URL (protocol selector + input) -->
           <div class="space-y-1">
             <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">URL</label>
-            <div
-              class="flex rounded-lg overflow-hidden transition-all duration-200 url-input-group"
-              style="border: 1px solid var(--border-input); box-shadow: var(--shadow-input); background: var(--bg-input);"
-            >
+            <div class="flex">
               <CustomSelect v-model="protocol" :options="protocolOptions" class="protocol-select" />
               <input v-model="url" type="text" placeholder="example.com"
-                class="flex-1 min-w-0 px-3 py-2 rounded-r-lg text-xs font-medium outline-none"
-                style="background-color: var(--bg-input); color: var(--text-primary); border: none;" />
+                class="flex-1 min-w-0 px-3 py-2 rounded-r-lg border text-xs font-medium outline-none focus:shadow-[0_0_0_1px_var(--accent)]"
+                :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
             </div>
           </div>
 
@@ -440,32 +437,27 @@ async function handleSubmit() {
   display: none;
 }
 
-/* Protocol CustomSelect — compact, border handled by parent wrapper */
+/* Protocol CustomSelect — narrow, left-rounded, no right border */
 .protocol-select.custom-select {
-  display: inline-flex !important;
-  width: auto !important;
-  min-width: 0 !important;
   flex-shrink: 0;
+  width: 88px !important;
+  min-width: 0 !important;
 }
 .protocol-select .custom-select-trigger {
-  display: inline-flex;
-  width: auto !important;
+  width: 100% !important;
   min-width: 0 !important;
-  padding: 0.5rem 1.75rem 0.5rem 0.5rem;
-  border: none !important;
-  border-radius: 0;
-  box-shadow: none !important;
-  background: transparent;
+  padding: 0.5rem 0.5rem;
+  border-right: 0 !important;
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.protocol-select .custom-select-trigger:focus-visible {
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .protocol-select .custom-select-text {
   flex: 0 1 auto;
   min-width: 0;
-}
-
-/* URL input group — focus within */
-.url-input-group:focus-within {
-  border-color: var(--border-input-focus) !important;
-  box-shadow: var(--shadow-input-focus) !important;
+  font-size: 11px;
 }
 </style>
 
