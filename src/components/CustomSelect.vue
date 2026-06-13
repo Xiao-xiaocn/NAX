@@ -91,8 +91,16 @@ function updatePosition() {
   if (!selectRef.value) return
   const rect = selectRef.value.getBoundingClientRect()
   const vw = window.innerWidth
-  const top = rect.bottom + 4
+  const vh = window.innerHeight
   const left = rect.left
+  const gap = 4
+  const maxHeight = 240
+  const spaceBelow = vh - rect.bottom - gap
+  const spaceAbove = rect.top - gap
+
+  // Flip above if not enough space below and more space above
+  const flip = spaceBelow < maxHeight && spaceAbove > spaceBelow
+  const top = flip ? rect.top - gap : rect.bottom + gap
 
   dropdownStyle.value = {
     position: 'fixed',
@@ -100,6 +108,9 @@ function updatePosition() {
     left: left + 'px',
     minWidth: rect.width + 'px',
     maxWidth: Math.min(360, vw - 16) + 'px',
+    maxHeight: Math.min(maxHeight, (flip ? spaceAbove : spaceBelow)) + 'px',
+    // Anchor transform-origin to the attached edge
+    transformOrigin: flip ? 'bottom left' : 'top left',
     zIndex: 9999,
   }
 }
