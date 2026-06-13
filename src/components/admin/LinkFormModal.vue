@@ -313,14 +313,11 @@ async function handleSubmit() {
           <!-- URL (protocol selector + input) -->
           <div class="space-y-1">
             <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">URL</label>
-            <div
-              class="url-input-group flex rounded-lg transition-all duration-200"
-              :style="{ border: '1px solid var(--border-input)', boxShadow: 'var(--shadow-input)' }"
-            >
+            <div class="flex url-input-row">
               <CustomSelect v-model="protocol" :options="protocolOptions" class="protocol-select" />
               <input v-model="url" type="text" placeholder="example.com"
-                class="url-domain-input flex-1 min-w-0 px-3 py-2 text-xs font-medium outline-none"
-                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)' }" />
+                class="url-domain-input flex-1 min-w-0 px-3 py-2 rounded-r-lg text-xs font-medium outline-none"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border-input)' }" />
             </div>
           </div>
 
@@ -440,13 +437,17 @@ async function handleSubmit() {
   display: none;
 }
 
-/* ── URL input group: unified border + focus ── */
-.url-input-group:focus-within {
+/* ── URL input row ── */
+.url-input-row:focus-within .custom-select-trigger {
   border-color: var(--border-input-focus) !important;
-  box-shadow: var(--shadow-input-focus) !important;
+}
+.url-input-row:focus-within .url-domain-input,
+.url-input-row input[type="text"]:focus {
+  border-color: var(--border-input-focus) !important;
+  box-shadow: none !important;
 }
 
-/* Protocol CustomSelect — narrow, no border (group handles it) */
+/* Protocol CustomSelect — narrow, border on L/T/B, no right border */
 .protocol-select.custom-select {
   flex-shrink: 0;
   width: 88px !important;
@@ -456,28 +457,15 @@ async function handleSubmit() {
   width: 100% !important;
   min-width: 0 !important;
   padding: 0.5rem 0.5rem;
-  border: none !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-.protocol-select .custom-select-trigger:focus-visible {
+  border-right: 0 !important;
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
   box-shadow: none !important;
 }
 .protocol-select .custom-select-text {
   flex: 0 1 auto;
   min-width: 0;
   font-size: 11px;
-}
-
-/* URL domain input — no border, no shadow (group handles it) */
-.url-domain-input {
-  border: none !important;
-  border-radius: 0 0.5rem 0.5rem 0 !important;
-  box-shadow: none !important;
-}
-.url-domain-input:focus {
-  box-shadow: none !important;
-  outline: none !important;
 }
 </style>
 
