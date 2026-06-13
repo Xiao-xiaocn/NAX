@@ -96,21 +96,15 @@ function updatePosition() {
   const gap = 4
   const maxHeight = 240
   const spaceBelow = vh - rect.bottom - gap
-  const spaceAbove = rect.top - gap
 
-  // Flip above if not enough space below and more space above
-  const flip = spaceBelow < maxHeight && spaceAbove > spaceBelow
-  const top = flip ? rect.top - gap : rect.bottom + gap
-
+  // Always open downward; constrain to viewport, internal scroll when needed
   dropdownStyle.value = {
     position: 'fixed',
-    top: top + 'px',
+    top: (rect.bottom + gap) + 'px',
     left: left + 'px',
     minWidth: rect.width + 'px',
     maxWidth: Math.min(360, vw - 16) + 'px',
-    maxHeight: Math.min(maxHeight, (flip ? spaceAbove : spaceBelow)) + 'px',
-    // Anchor transform-origin to the attached edge
-    transformOrigin: flip ? 'bottom left' : 'top left',
+    maxHeight: Math.min(maxHeight, Math.max(spaceBelow, 80)) + 'px',
     zIndex: 9999,
   }
 }
