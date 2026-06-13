@@ -438,16 +438,16 @@ async function handleSubmit() {
 }
 
 /* ── URL input row ── */
-.url-input-row:focus-within .custom-select-trigger {
-  border-color: var(--border-input-focus) !important;
+.url-input-row:focus-within .custom-select-trigger,
+.url-input-row:focus-within .url-domain-input {
+  border-color: var(--accent) !important;
 }
-.url-input-row:focus-within .url-domain-input,
-.url-input-row input[type="text"]:focus {
-  border-color: var(--border-input-focus) !important;
+.url-input-row .url-domain-input:focus {
   box-shadow: none !important;
+  outline: none !important;
 }
 
-/* Protocol CustomSelect — narrow, border on L/T/B, no right border */
+/* Protocol CustomSelect — narrow, border on L/T/B, right blends with input */
 .protocol-select.custom-select {
   flex-shrink: 0;
   width: 88px !important;
@@ -458,8 +458,7 @@ async function handleSubmit() {
   min-width: 0 !important;
   padding: 0.5rem 0.5rem;
   border-right: 0 !important;
-  border-top-right-radius: 0 !important;
-  border-bottom-right-radius: 0 !important;
+  border-radius: 8px 0 0 8px !important;
   box-shadow: none !important;
 }
 .protocol-select .custom-select-text {
