@@ -439,15 +439,22 @@ async function handleSubmit() {
 
 /* Protocol CustomSelect — compact, left-rounded, no right border (blends with URL input) */
 .protocol-select.custom-select {
+  display: inline-flex !important;
   width: auto !important;
+  min-width: 0 !important;
   flex-shrink: 0;
 }
 .protocol-select .custom-select-trigger {
+  display: inline-flex;
+  width: auto !important;
+  min-width: 0 !important;
   padding: 0.5rem 1.75rem 0.5rem 0.5rem;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
   border-right: 0;
-  width: auto !important;
+}
+.protocol-select .custom-select-text {
+  flex: 0 1 auto;
   min-width: 0;
 }
 </style>
