@@ -20,7 +20,7 @@
       var t=localStorage.getItem('nax-theme')||'%VITE_DEFAULT_THEME%';
       document.documentElement.setAttribute('data-theme',t);
       // Bridge background — prevents color flash before theme CSS loads
-      var bg={apple:'#F5F5F7',sakura:'#FFF5F6',mint:'#F2F9F7',obsidian:'#09090B',glass:'#020617','glass-light':'#EEF1F5',midnight:'#0B0E1E',cyberpunk:'#0A0A0A',forest:'#0A1210',brutal:'#FFFDF4'};document.documentElement.style.backgroundColor=bg[t]||'#F5F5F7';
+      var bg={apple:'#F5F5F7',sakura:'#FFF5F6',mint:'#F2F9F7',obsidian:'#09090B',glass:'#020617','glass-light':'#F8F4F1',midnight:'#0B0E1E',cyberpunk:'#0A0A0A',forest:'#0A1210',brutal:'#FFFDF4'};document.documentElement.style.backgroundColor=bg[t]||'#F5F5F7';
       // Note: initial-loading is NOT removed here. It stays until
       // Vue app.mount() finishes in main.js, ensuring the skeleton/UI
       // is already rendered when the body becomes visible.

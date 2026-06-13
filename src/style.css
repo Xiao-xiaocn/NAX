@@ -314,38 +314,38 @@
 }
 
 /* ============================================
-   Theme: Glass Light (Frosted Glass) — Light
+   Theme: Glass Light (Crystal Glass) — Light
    ============================================ */
 [data-theme="glass-light"] {
-  --bg-primary: #EEF1F5;
-  --bg-secondary: #F3F6FA;
-  --bg-card: rgba(255, 255, 255, 0.50);
-  --bg-card-hover: rgba(255, 255, 255, 0.75);
+  --bg-primary: #F8F4F1;
+  --bg-secondary: #FDFAF8;
+  --bg-card: rgba(255, 255, 255, 0.48);
+  --bg-card-hover: rgba(255, 255, 255, 0.78);
   --bg-input: rgba(255, 255, 255, 0.55);
-  --bg-input-focus: rgba(255, 255, 255, 0.88);
-  --bg-badge: rgba(124, 143, 219, 0.10);
-  --bg-overlay: rgba(238, 241, 245, 0.55);
+  --bg-input-focus: rgba(255, 255, 255, 0.90);
+  --bg-badge: rgba(120, 86, 220, 0.09);
+  --bg-overlay: rgba(248, 244, 241, 0.52);
 
-  --text-primary: #1A1F2E;
-  --text-secondary: #4A5068;
-  --text-muted: #7C8298;
-  --text-placeholder: #A8ADC4;
-  --text-inverse: #EEF1F5;
+  --text-primary: #1C1820;
+  --text-secondary: #534D5C;
+  --text-muted: #858090;
+  --text-placeholder: #B5B0BC;
+  --text-inverse: #F8F4F1;
 
   --border-color: rgba(0, 0, 0, 0.05);
   --border-input: rgba(0, 0, 0, 0.08);
-  --border-input-focus: rgba(124, 143, 219, 0.50);
-  --border-card: rgba(255, 255, 255, 0.35);
+  --border-input-focus: rgba(120, 86, 220, 0.48);
+  --border-card: rgba(255, 255, 255, 0.45);
 
-  --accent: #7C8FDB;
-  --accent-hover: #9AABF0;
-  --accent-soft: rgba(124, 143, 219, 0.10);
-  --accent-glow: rgba(124, 143, 219, 0.18);
+  --accent: #7856DC;
+  --accent-hover: #9578F0;
+  --accent-soft: rgba(120, 86, 220, 0.10);
+  --accent-glow: rgba(120, 86, 220, 0.18);
 
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.03);
-  --shadow-card-hover: 0 10px 32px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.03), 0 0 0 1px rgba(255, 255, 255, 0.60);
-  --shadow-input: 0 1px 3px rgba(0, 0, 0, 0.04);
-  --shadow-input-focus: 0 0 0 3px rgba(124, 143, 219, 0.12), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.03), 0 1px 2px rgba(0, 0, 0, 0.02);
+  --shadow-card-hover: 0 14px 40px rgba(0, 0, 0, 0.07), 0 4px 14px rgba(0, 0, 0, 0.03), 0 0 0 1px rgba(255, 255, 255, 0.70);
+  --shadow-input: 0 1px 3px rgba(0, 0, 0, 0.03);
+  --shadow-input-focus: 0 0 0 3px rgba(120, 86, 220, 0.12), 0 1px 3px rgba(0, 0, 0, 0.04);
 
   --radius-sm: 10px;
   --radius-md: 14px;
@@ -353,26 +353,26 @@
   --radius-xl: 24px;
   --radius-full: 9999px;
 
-  --btn-primary-bg: linear-gradient(135deg, #7C8FDB, #9B8FD9);
+  --btn-primary-bg: linear-gradient(135deg, #7856DC, #C84D8A);
   --btn-primary-text: #FFFFFF;
-  --btn-primary-hover: linear-gradient(135deg, #9AABF0, #B0A5EE);
-  --btn-secondary-bg: rgba(124, 143, 219, 0.08);
-  --btn-secondary-text: #4A5068;
-  --btn-secondary-hover: rgba(124, 143, 219, 0.15);
+  --btn-primary-hover: linear-gradient(135deg, #9578F0, #E06BA0);
+  --btn-secondary-bg: rgba(120, 86, 220, 0.07);
+  --btn-secondary-text: #534D5C;
+  --btn-secondary-hover: rgba(120, 86, 220, 0.14);
 
-  --navbar-bg: rgba(238, 241, 245, 0.60);
+  --navbar-bg: rgba(248, 244, 241, 0.58);
   --navbar-border: rgba(0, 0, 0, 0.04);
   --navbar-blur: 24px;
 
-  --icon-color: #4A5068;
+  --icon-color: #534D5C;
   --divider-color: rgba(0, 0, 0, 0.05);
 
   --transition-theme: 500ms cubic-bezier(0.4, 0, 0.2, 1);
 
-  --dot-color: #7C8FDB;
-  --kbd-bg: rgba(124, 143, 219, 0.06);
-  --kbd-text: #7C8298;
-  --kbd-border: rgba(0, 0, 0, 0.06);
+  --dot-color: #7856DC;
+  --kbd-bg: rgba(120, 86, 220, 0.05);
+  --kbd-text: #858090;
+  --kbd-border: rgba(0, 0, 0, 0.05);
 }
 
 /* ============================================
