@@ -50,12 +50,26 @@ app.use(express.json())
 // Bearer token 架构已从根本免疫传统 CSRF，此中间件作为低成本的第二层防线。
 // 仅检查浏览器发起的跨域 POST/PUT/DELETE/PATCH 请求。
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH'])
+
+/** 检查 Origin 是否为本地地址（始终放行，CSRF 无法从本地发起） */
+function isLocalhostOrigin(origin) {
+  try {
+    const host = new URL(origin).hostname
+    return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.startsWith('192.168.')
+  } catch {
+    return false
+  }
+}
+
 app.use((req, res, next) => {
   if (!MUTATION_METHODS.has(req.method)) return next()
 
   const origin = req.headers.origin
   // 没有 Origin 头的请求（同源、非浏览器客户端如 curl）→ 放行
   if (!origin) return next()
+
+  // 本地地址始终放行（localhost/127.0.0.1/局域网，CSRF 无法从本机发起）
+  if (isLocalhostOrigin(origin)) return next()
 
   // 检查 Origin 是否在白名单中
   const allowed = corsOrigins.some(o => {

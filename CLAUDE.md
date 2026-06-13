@@ -41,7 +41,7 @@ Three `VITE_*` variables in `.env` are used at **build time** for HTML injection
 
 The project has **no test framework** — there is no `npm test` or test directory.
 
-**Vite config** (`vite.config.js`): dev server binds `0.0.0.0:5173`, proxies `/api` to `http://127.0.0.1:3001`, and allows the FRP host `frp.xgoto.cn`. The Express server (`server/index.js`) binds `0.0.0.0:3001`, trusts the first reverse proxy by default (set `TRUST_PROXY=0` to disable). CORS origins default to `localhost:5173`, `127.0.0.1:5173`, `localhost:4173` for dev, but can be overridden via `CORS_ORIGINS` in `.env` (comma-separated URLs) for separated frontend/backend deployments.
+**Vite config** (`vite.config.js`): dev server binds `0.0.0.0:5173`, proxies `/api` to `http://127.0.0.1:3001` with `changeOrigin: true`, and `allowedHosts` uses wildcard patterns (`.jieoo.cn`, `.xgoto.cn`) matching all subdomains. The Express server (`server/index.js`) binds `0.0.0.0:3001`, trusts the first reverse proxy by default (set `TRUST_PROXY=0` to disable). CORS origins support wildcard domain patterns (e.g., `*.xgoto.cn`) in addition to exact URLs; defaults to `localhost:5173`, `127.0.0.1:5173`, `localhost:4173` for dev. CSRF Origin validation (see below) shares the same allowlist.
 
 `npm run db:init` runs `server/init-db.js` which creates the database, executes `server/schema.sql` (the full up-to-date schema for new installs), then runs `server/migrate.js` to apply any additional incremental SQL migrations from `server/migrations/`. On Windows, it auto-detects WSL2's IP when `DB_HOST` is localhost/127.0.0.1.
 
@@ -257,7 +257,20 @@ System-default links (where `user_id IS NULL`) are set to `'approved'` when seed
 
 ### URL Protocol Validation (v9)
 
-All link URL write operations (POST/PUT for admin + user CRUD, JSON import) validate that URLs use `http://` or `https://` protocol only, blocking `javascript:`, `data:`, `vbscript:`, `file:` and other dangerous protocols. Frontend rendering defenses (NavCard `:href`, NavEditorTab `openLink()`, LinkReviewTab `:href`) additionally sanitize URLs before rendering. The `LinkFormModal` client-side validation also rejects non-HTTP(S) URLs.
+All link URL write operations (POST/PUT for admin + user CRUD, JSON import) validate that URLs use `http://` or `https://` protocol only, blocking `javascript:`, `data:`, `vbscript:`, `file:` and other dangerous protocols. Frontend rendering defenses (NavCard `:href`, NavEditorTab `openLink()`, LinkReviewTab `:href`) additionally sanitize URLs before rendering.
+
+The `LinkFormModal` splits URL input into a **protocol selector** (`https://` / `http://` dropdown) and a **path input** (text without protocol). When users paste a full URL (e.g., `https://example.com`), the protocol is auto-detected, stripped from the input, and the dropdown is set accordingly. The form combines them on submit. This ensures URLs are always valid HTTP(S) while reducing user friction. The icon URL field also accepts `data:` URLs (e.g., `data:image/svg+xml;base64,...`) in addition to `http(s)://` URLs.
+
+### CSRF Origin Validation (`server/index.js`)
+
+A defense-in-depth middleware guards all state-changing requests (POST/PUT/DELETE/PATCH) by validating the `Origin` header against the CORS allowlist. Key behaviors:
+
+- **Localhost always allowed**: `localhost`, `127.0.0.1`, `[::1]`, and `192.168.*` origins bypass the check (CSRF cannot originate from the local machine).
+- **No Origin header**: Non-browser clients (curl, scripts) skip the check entirely.
+- **GET requests**: Skipped — only mutation methods are validated.
+- **Mismatch**: Returns 403 `{"error":"请求来源不被允许"}` with a `[csrf]` warning logged.
+
+This is a second layer on top of the Bearer-token architecture (which is already immune to traditional CSRF). The CORS wildcard support (`*.example.com` → RegExp) applies to both the `cors` middleware and this CSRF check.
 
 ### Sensitive Settings Masking (v9)
 
@@ -314,7 +327,7 @@ Loaded once by `server/env.js` (no dotenv dependency). All config centralized th
 - `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` — MySQL connection (`DB_NAME` defaults to `nax_nav`, fully customizable)
 - `JWT_SECRET` — HMAC-SHA256 signing key (**required for production** — server refuses to start if the default is used with `NODE_ENV=production`)
 - `TRUST_PROXY` — set to `'0'` or `'false'` to disable reverse-proxy trust (default: trust first proxy); useful behind nginx/frp
-- `CORS_ORIGINS` — comma-separated frontend URLs for CORS (optional; defaults to localhost dev origins; only needed for separated frontend/backend deployments)
+- `CORS_ORIGINS` — comma-separated frontend URLs for CORS (optional; defaults to localhost dev origins; only needed for separated frontend/backend deployments). Supports wildcard patterns like `*.xgoto.cn` which match any subdomain on any protocol/port via RegExp.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` — email (optional; dev mode logs codes to console). `SMTP_SECURE` is auto-detected from port (465→true, 587/25→false) if not explicitly set. TLS accepts self-signed certs (`rejectUnauthorized: false`). Connection timeout: 15s, greeting: 12s, socket: 30s.
 - `NODE_ENV` — set to `production` to enable real email sending + static file serving. Server prints a mode banner on startup and warns if `NODE_ENV` was not explicitly set.
 
