@@ -494,6 +494,7 @@ function handleLoginClick(tab) {
               :model-value="currentTheme.value"
               :options="themeOptions"
               placeholder="选择主题"
+              :teleport="false"
               @change="setTheme"
             />
           </section>
@@ -519,6 +520,7 @@ function handleLoginClick(tab) {
               :model-value="searchEngine"
               :options="searchEngineOptions"
               placeholder="选择搜索引擎"
+              :teleport="false"
               @change="setSearchEngine"
             />
           </section>

@@ -28,33 +28,36 @@
       </svg>
     </button>
 
-    <Transition name="dropdown" @after-enter="onDropdownEnter">
-      <div
-        v-if="open"
-        class="custom-select-dropdown"
-        :style="dropdownStyle"
-        ref="dropdownRef"
-      >
+    <Teleport to="body" :disabled="!teleport">
+      <Transition name="dropdown" @after-enter="onDropdownEnter">
         <div
-          v-for="(opt, idx) in options"
-          :key="opt.value"
-          class="custom-select-option"
-          :class="{
-            'custom-select-option--selected': opt.value === modelValue,
-            'custom-select-option--active': idx === activeIdx,
-          }"
-          @click="select(opt.value)"
-          @mouseenter="activeIdx = idx"
+          v-if="open"
+          class="custom-select-dropdown"
+          :class="{ 'custom-select-dropdown--inline': !teleport }"
+          :style="dropdownStyle"
+          ref="dropdownRef"
         >
-          {{ opt.label }}
+          <div
+            v-for="(opt, idx) in options"
+            :key="opt.value"
+            class="custom-select-option"
+            :class="{
+              'custom-select-option--selected': opt.value === modelValue,
+              'custom-select-option--active': idx === activeIdx,
+            }"
+            @click="select(opt.value)"
+            @mouseenter="activeIdx = idx"
+          >
+            {{ opt.label }}
+          </div>
+          <div v-if="options.length === 0" class="custom-select-empty">
+            无可用选项
+          </div>
         </div>
-        <div v-if="options.length === 0" class="custom-select-empty">
-          无可用选项
-        </div>
-      </div>
-    </Transition>
-    <!-- Flow spacer: expands parent scroll area to reveal the absolutely-positioned dropdown -->
-    <div v-if="open" class="custom-select-spacer" :style="{ height: spacerHeight + 'px' }"></div>
+      </Transition>
+    </Teleport>
+    <!-- Flow spacer (in-place mode only): expands parent scroll area -->
+    <div v-if="open && !teleport" class="custom-select-spacer" :style="{ height: spacerHeight + 'px' }"></div>
   </div>
 </template>
 
@@ -66,6 +69,7 @@ const props = defineProps({
   options: { type: Array, default: () => [] },       // [{ value, label }]
   placeholder: { type: String, default: '请选择...' },
   disabled: { type: Boolean, default: false },
+  teleport: { type: Boolean, default: true },        // true=Teleport to body (fixed), false=render in-place (absolute+spacer)
 })
 
 const emit = defineEmits(['update:modelValue', 'change'])
@@ -94,15 +98,34 @@ function updatePosition() {
   const triggerHeight = trigger ? trigger.offsetHeight : 40
   const gap = 4
 
-  dropdownStyle.value = {
-    position: 'absolute',
-    top: (triggerHeight + gap) + 'px',
-    left: '0',
-    width: '100%',
-    zIndex: 50,
-  }
+  if (props.teleport) {
+    // Teleport mode: fixed to viewport, fit within available space
+    const rect = selectRef.value.getBoundingClientRect()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const spaceBelow = vh - rect.bottom - gap
+    const maxHeight = 240
 
-  nextTick(measureSpacer)
+    dropdownStyle.value = {
+      position: 'fixed',
+      top: (rect.bottom + gap) + 'px',
+      left: rect.left + 'px',
+      minWidth: rect.width + 'px',
+      maxWidth: Math.min(360, vw - 16) + 'px',
+      maxHeight: Math.min(maxHeight, Math.max(spaceBelow, 80)) + 'px',
+      zIndex: 9999,
+    }
+  } else {
+    // In-place mode: absolute within wrapper, parent scroll handles overflow
+    dropdownStyle.value = {
+      position: 'absolute',
+      top: (triggerHeight + gap) + 'px',
+      left: '0',
+      width: '100%',
+      zIndex: 50,
+    }
+    nextTick(measureSpacer)
+  }
 }
 
 // ── methods ──
@@ -315,6 +338,12 @@ onUnmounted(() => {
   max-height: 240px;
   overflow-y: auto;
   padding: 4px;
+}
+
+/* In-place mode: parent scroll handles overflow, no internal scrollbar */
+.custom-select-dropdown--inline {
+  max-height: none;
+  overflow: visible;
 }
 
 .custom-select-option {
