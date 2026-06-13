@@ -376,6 +376,8 @@ onUnmounted(() => {
       borderColor: 'var(--border-card)',
       borderRadius: 'var(--radius-lg)',
       boxShadow: 'var(--shadow-card)',
+      backdropFilter: 'blur(var(--card-blur, 0px)) saturate(var(--card-saturate, 1))',
+      WebkitBackdropFilter: 'blur(var(--card-blur, 0px)) saturate(var(--card-saturate, 1))',
     }"
     @click="handleClick"
     @contextmenu="handleContextMenu"
