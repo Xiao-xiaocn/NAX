@@ -1,73 +1,78 @@
 /**
  * Client IP resolution utility for Cloudflare Workers.
  * ──────────────────────────────────────────────────
- * Uses the Workers runtime's request.cf.clientIp (most reliable),
- * with header-based fallbacks for non-Cloudflare environments.
  *
- * Priority:
- *   1. request.cf.clientIp — Cloudflare Workers runtime (trusted, never spoofed)
- *   2. CF-Connecting-IP header — set by Cloudflare to origin (also trusted)
- *   3. True-Client-IP header — set by some CDNs/load balancers
- *   4. X-Real-IP header — set by nginx/reverse proxies (skip private IPs)
- *   5. X-Forwarded-For header — first non-private entry
- *   6. Empty string — unknown
+ * PRIORITY (verified against live Cloudflare Workers behavior):
+ *   1. request.cf.clientIp — Workers runtime (currently null in production;
+ *      included for future compatibility)
+ *   2. X-Forwarded-For  first non-private entry — the ONLY correct source
+ *      when a custom domain routes through Cloudflare's proxy to a Worker.
+ *      Cloudflare sets this to the real client IP before forwarding.
+ *   3. CF-Connecting-IP — correct for direct workers.dev access, but returns
+ *      Cloudflare's OWN IPv6 edge address (e.g. 2a06:98c0:3600::103) when
+ *      traffic enters via a proxied custom domain → Worker route.
+ *   4. True-Client-IP — Akamai / CloudFront / enterprise CDNs
+ *   5. X-Real-IP — nginx / reverse proxies (filter private IPs)
+ *
+ * BACKGROUND (from live debugging 2025-06-15):
+ *   - cf.clientIp is null (not populated) with compatibility_date "2025-06-13"
+ *   - Custom domain (nav.xgoto.tech proxied → Worker route):
+ *       CF-Connecting-IP = Cloudflare's own IPv6 (2a06:98c0:3600::103) ← WRONG
+ *       X-Forwarded-For   = real client IPv4 (154.12.176.154)         ← CORRECT
+ *   - workers.dev direct:
+ *       CF-Connecting-IP = real client IP                             ← CORRECT
+ *       X-Forwarded-For   = null
  */
 
 /**
  * Get the real client IP from a Hono context.
- *
- * In Cloudflare Workers, the ONLY way to get the true client IP
- * behind the Cloudflare proxy is `c.req.raw.cf.clientIp`. The
- * `cf-connecting-ip` header is also available but less direct.
- *
  * @param {import('hono').Context} c - Hono request context
  * @returns {string} The client IP, or empty string if not determinable
  */
 export function getClientIP(c) {
-  // 1. Cloudflare Workers runtime — the most reliable source
+  // 1. request.cf.clientIp (Workers runtime — not currently populated but try anyway)
   try {
     const cf = c.req.raw?.cf
     if (cf?.clientIp) return cf.clientIp
-  } catch {
-    // .cf may not exist in non-Cloudflare runtimes (e.g., local dev with wrangler)
+  } catch { /* .cf may not exist outside Cloudflare */ }
+
+  // 2. X-Forwarded-For — first non-private entry
+  //    When a custom domain routes through Cloudflare proxy → Worker,
+  //    Cloudflare sets X-Forwarded-For to the real client IP.  This is the
+  //    ONLY correct source for custom-domain deployments (orange-cloud).
+  const forwarded =
+    c.req.header('X-Forwarded-For') || c.req.header('x-forwarded-for')
+  if (forwarded) {
+    const entries = forwarded.split(',').map(s => s.trim()).filter(Boolean)
+    for (const ip of entries) {
+      if (ip && !isPrivateOrLocalIP(ip)) return ip
+    }
+    return entries[0] || ''
   }
 
-  // 2. CF-Connecting-IP header (Cloudflare sets this for origin servers & Workers)
+  // 3. CF-Connecting-IP (correct for workers.dev direct, wrong for custom domains)
   const cfIP =
     c.req.header('CF-Connecting-IP') ||
     c.req.header('cf-connecting-ip') ||
     c.req.header('Cf-Connecting-Ip')
   if (cfIP) return cfIP.trim()
 
-  // 3. True-Client-IP (Akamai, CloudFront, some CDNs)
+  // 4. True-Client-IP (Akamai, CloudFront, enterprise CDNs)
   const trueClientIP = c.req.header('True-Client-IP') || c.req.header('true-client-ip')
   if (trueClientIP && !isPrivateOrLocalIP(trueClientIP)) return trueClientIP.trim()
 
-  // 4. X-Real-IP (nginx, reverse proxies — skip private/local IPs)
+  // 5. X-Real-IP (nginx / reverse proxies — skip private/local IPs)
   const realIp = c.req.header('X-Real-IP') || c.req.header('x-real-ip')
   if (realIp && !isPrivateOrLocalIP(realIp)) return realIp.trim()
-
-  // 5. X-Forwarded-For — first non-private entry (leftmost = original client)
-  const forwarded =
-    c.req.header('X-Forwarded-For') || c.req.header('x-forwarded-for')
-  if (forwarded) {
-    const entries = forwarded.split(',').map((s) => s.trim()).filter(Boolean)
-    for (const ip of entries) {
-      if (ip && !isPrivateOrLocalIP(ip)) return ip
-    }
-    // All entries are private/local — return the first anyway
-    return entries[0] || ''
-  }
 
   return ''
 }
 
 /**
  * Check if an IP is private (RFC 1918, loopback, link-local) or localhost.
- * Does NOT filter out Cloudflare IPs or proxy IPs — those are handled by priority.
  */
 function isPrivateOrLocalIP(ip) {
-  const clean = ip.replace(/^\[?::ffff:(.*?)\]?$/i, '$1') // Normalize ::ffff: prefix
+  const clean = ip.replace(/^\[?::ffff:(.*?)\]?$/i, '$1')
   if (!clean) return true
 
   // Localhost
