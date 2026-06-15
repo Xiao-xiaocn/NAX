@@ -20,6 +20,7 @@
 
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { getClientIP } from './utils/client-ip.js'
 
 // Route imports
 import authRoutes from './routes/auth.js'
@@ -164,6 +165,32 @@ app.use('*', async (c, next) => {
   await next()
   const ms = Date.now() - start
   console.log(`[${new Date().toISOString().slice(11, 19)}] ${c.req.method} ${c.req.url} → ${c.res.status} (${ms}ms)`)
+})
+
+// ── IP Diagnostic (temporary) ───────────────────────
+// Dumps all available IP sources to debug Cloudflare IP detection
+
+app.get('/api/debug/ip', (c) => {
+  const raw = c.req.raw
+  let cfClientIp = null
+  let cfObjectKeys = null
+  try {
+    cfClientIp = raw?.cf?.clientIp || null
+    cfObjectKeys = raw?.cf ? Object.keys(raw.cf).join(', ') : null
+  } catch (e) {
+    cfClientIp = 'ERROR: ' + e.message
+  }
+
+  return c.json({
+    'cf.clientIp': cfClientIp,
+    'cf.keys': cfObjectKeys,
+    'header.cf-connecting-ip': c.req.header('CF-Connecting-IP') || c.req.header('cf-connecting-ip') || null,
+    'header.true-client-ip': c.req.header('True-Client-IP') || c.req.header('true-client-ip') || null,
+    'header.x-real-ip': c.req.header('X-Real-IP') || c.req.header('x-real-ip') || null,
+    'header.x-forwarded-for': c.req.header('X-Forwarded-For') || c.req.header('x-forwarded-for') || null,
+    'header.x-forwarded-for-raw-all': c.req.raw?.headers?.get('x-forwarded-for') || c.req.raw?.headers?.get('X-Forwarded-For') || null,
+    resolved: getClientIP(c),
+  })
 })
 
 // ── Health Check ────────────────────────────────────
