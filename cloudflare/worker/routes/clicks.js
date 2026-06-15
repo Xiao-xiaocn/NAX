@@ -6,35 +6,11 @@
 
 import { Hono } from 'hono'
 import { optionalAuth, requireAuth } from '../middleware/auth.js'
+import { getClientIP } from '../utils/client-ip.js'
 
 const router = new Hono()
 
-// ── Helpers ───────────────────────────────────────
-
-function getClientIP(c) {
-  // Priority: CF-Connecting-IP (Cloudflare's trusted IP) > X-Real-IP > X-Forwarded-For
-  const cfIP = c.req.header('cf-connecting-ip')
-  if (cfIP) return cfIP.trim()
-
-  const realIp = c.req.header('x-real-ip')
-  if (realIp && !isLocalIP(realIp)) return realIp.trim()
-
-  const forwarded = c.req.header('x-forwarded-for')
-  if (forwarded) {
-    for (const ip of forwarded.split(',')) {
-      const clean = ip.trim()
-      if (clean && !isLocalIP(clean)) return clean
-    }
-    return forwarded.split(',')[0].trim()
-  }
-
-  return ''
-}
-
-function isLocalIP(ip) {
-  const clean = ip.replace(/^::ffff:/, '')
-  return clean === '127.0.0.1' || clean === '::1' || clean === 'localhost'
-}
+// getClientIP() is imported from shared utility — see ../utils/client-ip.js
 
 // ── POST /api/clicks ──────────────────────────────
 

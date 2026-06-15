@@ -9,6 +9,7 @@
 import { Hono } from 'hono'
 import { signToken, verifyToken, revokeToken, requireAuth } from '../middleware/auth.js'
 import { sendVerificationEmail } from '../services/mailer.js'
+import { getClientIP } from '../utils/client-ip.js'
 
 const router = new Hono()
 
@@ -313,7 +314,7 @@ router.post('/login', async (c) => {
     }
 
     // IP rate limit (10 req/min per IP)
-    const clientIp = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown'
+    const clientIp = getClientIP(c) || 'unknown'
     if (isIpRateLimited(clientIp, 10, 60_000)) {
       return c.json({ error: '请求过于频繁，请稍后再试' }, 429)
     }
@@ -412,7 +413,7 @@ router.post('/send-code', async (c) => {
     }
 
     // IP rate limit (3 req/min)
-    const clientIp = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown'
+    const clientIp = getClientIP(c) || 'unknown'
     if (isIpRateLimited(clientIp)) {
       return c.json({ error: '请求过于频繁，请稍后再试' }, 429)
     }
@@ -480,7 +481,7 @@ router.post('/send-reset-code', async (c) => {
     }
 
     // IP rate limit (3 req/min)
-    const clientIp = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown'
+    const clientIp = getClientIP(c) || 'unknown'
     if (isIpRateLimited(clientIp)) {
       return c.json({ error: '请求过于频繁，请稍后再试' }, 429)
     }
