@@ -145,7 +145,7 @@ async function main() {
   const [tables] = await conn.query(`SHOW TABLES FROM \`${dbName}\``)
   console.log('Tables created:')
   for (const row of tables) {
-    const name = row[`Tables_in_${dbName}`]
+    const name = Object.values(row)[0]
     const [count] = await conn.query(`SELECT COUNT(*) AS c FROM \`${dbName}\`.\`${name}\``)
     console.log(`  • ${name} (${count[0].c} rows)`)
   }
