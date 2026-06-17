@@ -28,6 +28,9 @@ npm-debug.log*
 .cache/
 .parcel-cache/
 
+# Cloudflare
+cloudflare/.wrangler/
+
 # Claude 相关（你的需求）
 .claude/
 
