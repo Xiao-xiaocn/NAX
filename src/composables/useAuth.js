@@ -75,6 +75,7 @@ function authHeaders() {
 
 const stored = loadSession()
 const hasSession = !!(stored && stored.token && Date.now() < stored.expiresAt)
+const userId = ref(hasSession ? stored.id : null)
 const currentUser = ref(hasSession ? stored.username : '')
 const isAdmin = ref(hasSession ? stored.is_admin : false)
 const isSuperAdmin = ref(hasSession ? stored.is_super_admin : false)
@@ -93,10 +94,7 @@ const loginTab = ref('login') // 'login' | 'register' | 'forgot'
 const pendingCodeEmail = ref('') // email that just received a code
 
 export function useAuth() {
-  const currentUserId = computed(() => {
-    const s = loadSession()
-    return s?.id || null
-  })
+  const currentUserId = computed(() => userId.value)
 
   function openLogin(tab = 'login') {
     // If setup needed, always show register tab
@@ -136,6 +134,7 @@ export function useAuth() {
     })
 
     currentUser.value = data.user.username
+    userId.value = data.user.id
     isAdmin.value = data.user.is_admin || false
     isSuperAdmin.value = data.user.is_super_admin || false
     hideDefaultNav.value = data.user.hide_default_nav || false
@@ -159,6 +158,7 @@ export function useAuth() {
     })
 
     currentUser.value = data.user.username
+    userId.value = data.user.id
     isAdmin.value = data.user.is_admin || false
     isSuperAdmin.value = data.user.is_super_admin || false
     hideDefaultNav.value = data.user.hide_default_nav || false
@@ -231,6 +231,7 @@ export function useAuth() {
           // Token truly invalid — clear only on explicit 401
           clearSession()
           currentUser.value = ''
+          userId.value = null
           isAdmin.value = false
           isSuperAdmin.value = false
           hideDefaultNav.value = false
@@ -249,6 +250,7 @@ export function useAuth() {
       }
       const data = await res.json()
       currentUser.value = data.user.username
+      userId.value = data.user.id
       isAdmin.value = data.user.is_admin || false
       isSuperAdmin.value = data.user.is_super_admin || false
       hideDefaultNav.value = data.user.hide_default_nav || false
@@ -283,6 +285,7 @@ export function useAuth() {
     }
 
     currentUser.value = ''
+    userId.value = null
     isAdmin.value = false
     isSuperAdmin.value = false
     hideDefaultNav.value = false

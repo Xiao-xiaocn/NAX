@@ -4,8 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#F5F5F7">
-  <meta name="color-scheme" content="light dark">
-  <meta name="description" content="%VITE_SITE_NAME% — %VITE_SITE_TAGLINE%">
+  <meta name="color-scheme" content="light dark">  <meta name="description" content="%VITE_SITE_NAME% — %VITE_SITE_TAGLINE%">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,10 +16,27 @@
   </style>
   <script>
     (function(){
-      var t=localStorage.getItem('nax-theme')||'%VITE_DEFAULT_THEME%';
+      var mode=localStorage.getItem('nax-theme-mode');
+      var light=localStorage.getItem('nax-theme-light');
+      var dark=localStorage.getItem('nax-theme-dark');
+      var legacy=localStorage.getItem('nax-theme');
+      var def='%VITE_DEFAULT_THEME%';
+      var lightIds=['apple','sakura','mint','glass-light','brutal'];
+      var darkIds=['midnight','obsidian','glass','cyberpunk','forest'];
+      if(lightIds.indexOf(light)<0) light = lightIds.indexOf(legacy)>=0 ? legacy : (lightIds.indexOf(def)>=0 ? def : 'apple');
+      if(darkIds.indexOf(dark)<0) dark = darkIds.indexOf(legacy)>=0 ? legacy : (darkIds.indexOf(def)>=0 ? def : 'midnight');
+      if(['system','light','dark'].indexOf(mode)<0) mode = darkIds.indexOf(legacy)>=0 ? 'dark' : (lightIds.indexOf(legacy)>=0 ? 'light' : 'system');
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var isDark = mode==='dark' || (mode==='system' && prefersDark);
+      var t = isDark ? dark : light;
       document.documentElement.setAttribute('data-theme',t);
+      document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
       // Bridge background — prevents color flash before theme CSS loads
-      var bg={apple:'#F5F5F7',sakura:'#FFF5F6',mint:'#F2F9F7',obsidian:'#09090B',glass:'#020617','glass-light':'#F9F5F0',midnight:'#0B0E1E',cyberpunk:'#0A0A0A',forest:'#0A1210',brutal:'#FFFDF4'};document.documentElement.style.backgroundColor=bg[t]||'#F5F5F7';
+      var bg={apple:'#F5F5F7',sakura:'#FBF3EE',mint:'#F0F8F2','glass-light':'#FAF6F0',brutal:'#FFF8E7',midnight:'#0B0E1E',obsidian:'#09090A',glass:'#030711',cyberpunk:'#07070A',forest:'#050D08'};
+      var color = bg[t] || '#F5F5F7';
+      document.documentElement.style.backgroundColor = color;
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', color);
       // Note: initial-loading is NOT removed here. It stays until
       // Vue app.mount() finishes in main.js, ensuring the skeleton/UI
       // is already rendered when the body becomes visible.

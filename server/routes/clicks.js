@@ -1,60 +1,87 @@
 import { Router } from 'express'
 import pool from '../db.js'
-import { optionalAuth, requireAuth } from '../middleware/auth.js'
 import { config } from '../env.js'
+import { optionalAuth, requireAuth, requireAdmin } from '../middleware/auth.js'
+import { getClientIP } from '../utils/client-ip.js'
+import { resolveAndPersistCountry } from '../services/geoip.js'
 
 const router = Router()
 
-/**
- * Get the real client IP, handling nginx/FRP reverse proxies.
- * Priority: X-Real-IP > first non-local X-Forwarded-For > req.ip (trusted)
- */
-function getClientIP(req) {
-  // X-Real-IP (commonly set by nginx with proxy_set_header)
-  const realIp = req.headers['x-real-ip']
-  if (realIp && !isLocalIP(realIp)) return realIp.trim()
+// ── Click rate limiting (in-memory) ───────────────
 
-  // X-Forwarded-For chain — find the first non-local IP
-  const forwarded = req.headers['x-forwarded-for']
-  if (forwarded) {
-    for (const ip of forwarded.split(',')) {
-      const clean = ip.trim()
-      if (clean && !isLocalIP(clean)) return clean
-    }
-    // All are local — return the first one anyway
-    return forwarded.split(',')[0].trim()
+const clickRateLog = new Map() // key → { count, resetAt }
+
+function isClickRateLimited(key, max, windowMs) {
+  const now = Date.now()
+  let entry = clickRateLog.get(key)
+  if (!entry || now > entry.resetAt) {
+    entry = { count: 0, resetAt: now + windowMs }
+    clickRateLog.set(key, entry)
   }
-
-  // Fallback: req.ip (works correctly when trust proxy is set)
-  const ip = req.ip || req.socket?.remoteAddress || ''
-  return isLocalIP(ip) ? ip : ip.replace(/^::ffff:/, '')
+  if (entry.count >= max) return true
+  entry.count++
+  return false
 }
 
-function isLocalIP(ip) {
-  const clean = ip.replace(/^::ffff:/, '')
-  return clean === '127.0.0.1' || clean === '::1' || clean === 'localhost'
+setInterval(() => {
+  const now = Date.now()
+  for (const [key, entry] of clickRateLog) {
+    if (now > entry.resetAt) clickRateLog.delete(key)
+  }
+}, 300_000)
+
+// ── Link existence cache (60s) ────────────────────
+
+const linkExistsCache = new Map()
+
+async function linkExists(linkId) {
+  const now = Date.now()
+  const cached = linkExistsCache.get(linkId)
+  if (cached && cached.expiresAt > now) return cached.exists
+
+  const [rows] = await pool.query('SELECT id FROM nav_links WHERE id = ? LIMIT 1', [linkId])
+  const exists = rows.length > 0
+  if (linkExistsCache.size >= 2000) linkExistsCache.clear()
+  linkExistsCache.set(linkId, { exists, expiresAt: now + 60_000 })
+  return exists
 }
 
 // ── POST /api/clicks ──────────────────────────────
 
 router.post('/', optionalAuth, async (req, res) => {
   try {
-    const { link_id } = req.body
-
-    if (!link_id) {
-      return res.status(400).json({ error: 'link_id is required' })
+    const rawLinkId = req.body?.link_id
+    if (typeof rawLinkId !== 'string' || !rawLinkId.trim() || rawLinkId.length > 50) {
+      return res.status(400).json({ error: 'link_id 不合法' })
     }
 
-    const ip = getClientIP(req)
-    const userAgent = (req.headers['user-agent'] || '').slice(0, 512)
+    const linkId = rawLinkId.trim()
+    const ip = getClientIP(req) || 'unknown'
     const userId = req.user?.id || null
 
-    await pool.query(
+    // Per-IP / per-user click rate limits
+    if (isClickRateLimited(`ip:${ip}`, 60, 60_000)) {
+      return res.status(429).json({ error: '点击过于频繁，请稍后再试' })
+    }
+    if (userId && isClickRateLimited(`user:${userId}`, 120, 60_000)) {
+      return res.status(429).json({ error: '点击过于频繁，请稍后再试' })
+    }
+
+    if (!(await linkExists(linkId))) {
+      return res.status(404).json({ error: '链接不存在' })
+    }
+
+    const userAgent = (req.headers['user-agent'] || '').slice(0, 512)
+
+    const [result] = await pool.query(
       'INSERT INTO clicks (link_id, user_id, ip_address, user_agent) VALUES (?, ?, ?, ?)',
-      [link_id, userId, ip, userAgent],
+      [linkId, userId, ip, userAgent],
     )
 
     res.status(201).json({ ok: true })
+
+    // Resolve geolocation asynchronously — never block the click response
+    void resolveAndPersistCountry(ip, result.insertId).catch(() => {})
   } catch (err) {
     console.error('[clicks]', err)
     res.status(500).json({ error: '服务器内部错误' })
@@ -102,12 +129,19 @@ router.get('/stats', async (req, res) => {
 router.get('/settings/public', async (_req, res) => {
   try {
     const [rows] = await pool.query(
-      "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('leaderboard_visibility', 'registration_enabled', 'user_customization_enabled', 'user_hide_default_nav_enabled', 'search_enabled', 'ai_autocomplete_enabled', 'ai_provider', 'ai_model', 'site_name', 'site_tagline', 'site_icon', 'default_theme')"
+      "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('leaderboard_visibility', 'registration_enabled', 'user_customization_enabled', 'user_hide_default_nav_enabled', 'search_enabled', 'ai_autocomplete_enabled', 'ai_provider', 'ai_model', 'site_name', 'site_tagline', 'site_icon', 'default_theme', 'default_light_theme', 'default_dark_theme')"
     )
     const settings = {}
     for (const r of rows) {
       settings[r.setting_key] = r.setting_value
     }
+
+    const LIGHT_THEME_IDS = ['apple', 'sakura', 'mint', 'glass-light', 'brutal']
+    const DARK_THEME_IDS = ['midnight', 'obsidian', 'glass', 'cyberpunk', 'forest']
+    const legacyDefault = settings.default_theme
+    const fallbackLight = LIGHT_THEME_IDS.includes(legacyDefault) ? legacyDefault : 'apple'
+    const fallbackDark = DARK_THEME_IDS.includes(legacyDefault) ? legacyDefault : 'midnight'
+
     res.json({
       leaderboard_visibility: settings.leaderboard_visibility || 'public',
       registration_enabled: settings.registration_enabled !== 'false',
@@ -121,6 +155,8 @@ router.get('/settings/public', async (_req, res) => {
       site_tagline: settings.site_tagline || config.branding.siteTagline,
       site_icon: settings.site_icon || '',
       default_theme: settings.default_theme || 'apple',
+      default_light_theme: settings.default_light_theme || fallbackLight,
+      default_dark_theme: settings.default_dark_theme || fallbackDark,
     })
   } catch (err) {
     console.error('[clicks/settings/public]', err)
@@ -131,7 +167,7 @@ router.get('/settings/public', async (_req, res) => {
 // ── GET /api/clicks/recent?link_id=xxx&limit=20 ───
 // Returns recent click records for a specific link (or all).
 
-router.get('/recent', async (req, res) => {
+router.get('/recent', requireAdmin, async (req, res) => {
   try {
     const { link_id, limit = 50 } = req.query
     const numLimit = Math.min(Math.max(1, parseInt(limit, 10) || 50), 200)
@@ -162,36 +198,56 @@ router.get('/recent', async (req, res) => {
 
 router.post('/report', requireAuth, async (req, res) => {
   try {
-    const { link_id, reason } = req.body
+    const { link_id, reason } = req.body || {}
 
-    if (!link_id) {
-      return res.status(400).json({ error: 'link_id is required' })
+    if (typeof link_id !== 'string' || !link_id.trim() || link_id.length > 50) {
+      return res.status(400).json({ error: 'link_id 不合法' })
     }
 
-    // Verify link exists
-    const [links] = await pool.query('SELECT id, title, review_status FROM nav_links WHERE id = ?', [link_id])
+    const linkId = link_id.trim()
+
+    // Verify link exists and can be reported
+    const [links] = await pool.query(
+      'SELECT id, title, user_id, is_public, review_status FROM nav_links WHERE id = ?',
+      [linkId],
+    )
     if (links.length === 0) {
       return res.status(404).json({ error: '链接不存在' })
     }
 
     const link = links[0]
 
+    if (link.user_id === req.user.id) {
+      return res.status(400).json({ error: '不能举报自己创建的链接' })
+    }
+    if (!link.is_public) {
+      return res.status(400).json({ error: '只能举报公开链接' })
+    }
+
     // Don't re-report already pending/approved links
     if (link.review_status === 'pending') {
       return res.json({ message: '该链接已在审核队列中，感谢您的举报' })
     }
-
-    // If already banned, don't allow re-reporting
     if (link.review_status === 'banned') {
       return res.json({ message: '该链接已被封禁' })
     }
+    if (link.review_status !== 'approved') {
+      return res.json({ message: '该链接已被打回，无需举报' })
+    }
+
+    // Throttle reports: max 5 per user per hour
+    if (isClickRateLimited(`report:${req.user.id}`, 5, 60 * 60_000)) {
+      return res.status(429).json({ error: '举报过于频繁，请稍后再试' })
+    }
+
+    const safeReason = String(reason || `用户 ${req.user.username} 举报`).slice(0, 500)
 
     // Set to pending with reason from user
     await pool.query(
       `UPDATE nav_links
        SET review_status = 'pending', review_reason = ?, reviewed_by = NULL, reviewed_at = NULL
        WHERE id = ?`,
-      [reason || `用户 ${req.user.username} 举报`, link_id],
+      [safeReason, linkId],
     )
 
     res.json({ message: `链接 "${link.title}" 已提交审核，感谢您的举报` })

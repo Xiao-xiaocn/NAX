@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   ArrowLeft, Users, MousePointerClick, Globe, TrendingUp,
   Trash2, Shield, ShieldCheck, Crown, BarChart3, Calendar,
-  RefreshCw, Search, Loader2, AlertTriangle, Layout,
+  Search, Loader2, AlertTriangle, Layout,
   Save, EyeOff, Globe2, Lock, Settings, Bot, Check,
   Mail, Server, UserPlus, UserX, UserCog, Send,
 } from '@lucide/vue'
@@ -12,9 +12,11 @@ import NavEditorTab from '../components/admin/NavEditorTab.vue'
 import LinkReviewTab from '../components/admin/LinkReviewTab.vue'
 import CategoryReviewTab from '../components/admin/CategoryReviewTab.vue'
 import AISettingsTab from '../components/admin/AISettingsTab.vue'
+import { useTheme } from '../composables/useTheme'
 
 const router = useRouter()
 const auth = inject('auth', null)
+const { lightThemes, darkThemes } = useTheme()
 const { confirm, alert } = inject('confirm', {})
 const isSuperAdmin = computed(() => auth?.isSuperAdmin?.value ?? false)
 
@@ -39,8 +41,18 @@ const clicks = ref([])
 const loading = ref(true)
 const error = ref('')
 const activeTab = ref(window.location.hash?.slice(1) || 'overview')
-const enrichLoading = ref(false)
-const enrichMessage = ref('')
+
+// Guard: regular admins cannot open super-admin-only tabs via the URL hash
+watch([activeTab, isSuperAdmin], () => {
+  const allowed = tabs.value.map(t => t.id)
+  if (!allowed.includes(activeTab.value)) {
+    activeTab.value = 'overview'
+    if (window.location.hash) {
+      history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+  }
+}, { immediate: true })
+
 const userSearch = ref('')
 const clickLinkFilter = ref('')
 // ── Permission editing modal ──
@@ -104,7 +116,8 @@ const ENV_SITE_TAGLINE = import.meta.env.VITE_SITE_TAGLINE || '开发者高效�
 const siteName = ref('')
 const siteTagline = ref('')
 const siteIcon = ref('')
-const defaultTheme = ref('apple')
+const defaultLightTheme = ref('apple')
+const defaultDarkTheme = ref('midnight')
 const faviconPriority = ref(['google', 'direct', 'favicon-im'])
 
 function setFaviconPriority(sourceId) {
@@ -127,6 +140,10 @@ const smtpUser = ref('')
 const smtpPass = ref('')
 const smtpPassConfigured = ref(false)
 const smtpFrom = ref('')
+const mailProvider = ref('smtp')
+const resendApiKey = ref('')
+const resendFrom = ref('')
+const resendKeyConfigured = ref(false)
 const smtpTestSending = ref(false)
 const smtpTestResult = ref('')
 const smtpTestOk = ref(false)
@@ -170,11 +187,15 @@ async function fetchAll() {
       } catch {}
     }
 
+    const settingsPromise = isSuperAdmin.value
+      ? fetch('/api/admin/settings', { headers })
+      : Promise.resolve(null)
+
     const [aRes, uRes, cRes, sRes] = await Promise.all([
       fetch('/api/admin/analytics', { headers }),
       fetch('/api/admin/users', { headers }),
       fetch('/api/admin/clicks?limit=100', { headers }),
-      fetch('/api/admin/settings', { headers }),
+      settingsPromise,
     ])
 
     if (aRes.status === 401 || aRes.status === 403) {
@@ -193,7 +214,7 @@ async function fetchAll() {
     const cData = await cRes.json()
     clicks.value = cData.clicks || []
 
-    if (sRes.ok) {
+    if (sRes && sRes.ok) {
       const sData = await sRes.json()
       const s = sData.settings || {}
       leaderboardVisibility.value = s.leaderboard_visibility || 'public'
@@ -205,7 +226,11 @@ async function fetchAll() {
       siteName.value = s.site_name || ''
       siteTagline.value = s.site_tagline || ''
       siteIcon.value = s.site_icon || ''
-      defaultTheme.value = s.default_theme || 'apple'
+      const legacyDefault = s.default_theme
+      defaultLightTheme.value = s.default_light_theme ||
+        (lightThemes.some(t => t.id === legacyDefault) ? legacyDefault : 'apple')
+      defaultDarkTheme.value = s.default_dark_theme ||
+        (darkThemes.some(t => t.id === legacyDefault) ? legacyDefault : 'midnight')
       if (s.favicon_priority) {
         try { faviconPriority.value = JSON.parse(s.favicon_priority) } catch {}
       }
@@ -221,31 +246,21 @@ async function fetchAll() {
         smtpPass.value = ''
       }
       smtpFrom.value = s.smtp_from || ''
+      mailProvider.value = s.mail_provider === 'resend' ? 'resend' : 'smtp'
+      if (s.resend_api_key) {
+        resendKeyConfigured.value = true
+        resendApiKey.value = ''
+      } else {
+        resendKeyConfigured.value = false
+        resendApiKey.value = ''
+      }
+      resendFrom.value = s.resend_from || ''
     }
   } catch (err) {
     error.value = err.message
     console.error('[AdminDashboard]', err)
   } finally {
     loading.value = false
-  }
-}
-
-async function enrichCountries() {
-  enrichLoading.value = true
-  enrichMessage.value = ''
-  try {
-    const token = localStorage.getItem('nax-session')
-    const s = token ? JSON.parse(token) : null
-    const res = await fetch('/api/admin/analytics/enrich-countries', {
-      headers: s?.token ? { Authorization: `Bearer ${s.token}` } : {},
-    })
-    const data = await res.json()
-    enrichMessage.value = data.message
-    await fetchAll()
-  } catch (err) {
-    enrichMessage.value = '解析失败: ' + err.message
-  } finally {
-    enrichLoading.value = false
   }
 }
 
@@ -271,7 +286,8 @@ async function saveAllSettings() {
         site_name: siteName.value,
         site_tagline: siteTagline.value,
         site_icon: siteIcon.value,
-        default_theme: defaultTheme.value,
+        default_light_theme: defaultLightTheme.value,
+        default_dark_theme: defaultDarkTheme.value,
         favicon_priority: faviconPriority.value,
         smtp_host: smtpHost.value,
         smtp_port: smtpPort.value,
@@ -279,12 +295,19 @@ async function saveAllSettings() {
         smtp_user: smtpUser.value,
         smtp_pass: smtpPass.value.trim() || undefined,
         smtp_from: smtpFrom.value,
+        mail_provider: mailProvider.value,
+        resend_api_key: resendApiKey.value.trim() || undefined,
+        resend_from: resendFrom.value,
       }),
     })
     if (!res.ok) throw new Error('保存失败')
     if (smtpPass.value.trim()) {
       smtpPassConfigured.value = true
       smtpPass.value = ''
+    }
+    if (resendApiKey.value.trim()) {
+      resendKeyConfigured.value = true
+      resendApiKey.value = ''
     }
     settingsToast.value = '设置已保存'
     window.location.reload()
@@ -484,9 +507,16 @@ function formatDate(d) {
   })
 }
 
-function formatDateShort(d) {
+function formatDateAxis(d) {
   if (!d) return ''
-  return new Date(d).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
+  const dt = new Date(d)
+  return `${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getDate()).padStart(2, '0')}`
+}
+
+function formatDateTooltip(d) {
+  if (!d) return ''
+  const dt = new Date(d)
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
 }
 
 const maxLinkCount = computed(() => {
@@ -499,36 +529,90 @@ const maxCountryCount = computed(() => {
   return countryDist.value[0]?.count || 1
 })
 
-// ── 7-day trend chart computed ──
-const chartData = computed(() => {
-  const values = dailyTimeline.value.map(d => d.count)
-  const min = values.length ? Math.min(...values) : 0
-  const max = values.length ? Math.max(...values) : 0
-  const range = max - min || Math.max(1, max, 1)
-  const pad = range * 0.2
-  const yMin = Math.max(0, min - pad)
-  const yMax = max + pad
-  const yRange = yMax - yMin || 2
-  const n = dailyTimeline.value.length
-  return { yMin, yMax, yRange, n }
+// ── 7-day trend chart (DeepSeek-style area chart) ──
+const CHART_W = 700
+const CHART_H = 220
+const CHART_PAD_TOP = 10
+const CHART_PAD_BOTTOM = 8
+const chartHoverIndex = ref(-1)
+
+const chartValues = computed(() => dailyTimeline.value.map(d => d.count))
+const chartTotal = computed(() => chartValues.value.reduce((sum, v) => sum + v, 0))
+const chartMaxCount = computed(() => (chartValues.value.length ? Math.max(...chartValues.value) : 0))
+const chartMinCount = computed(() => (chartValues.value.length ? Math.min(...chartValues.value) : 0))
+
+// Pick a readable integer step so we always have 3 gridlines + baseline
+const chartStep = computed(() => {
+  const max = chartMaxCount.value
+  if (max <= 3) return 1
+  const raw = Math.ceil(max / 3)
+  const magnitude = 10 ** Math.floor(Math.log10(raw))
+  const norm = raw / magnitude
+  const nice = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10
+  return nice * magnitude
+})
+const chartYMax = computed(() => chartStep.value * 3)
+const chartTicks = computed(() => [3, 2, 1, 0].map(k => k * chartStep.value))
+
+const chartPoints = computed(() => {
+  const values = chartValues.value
+  const n = values.length
+  const yMax = chartYMax.value || 1
+  const plotH = CHART_H - CHART_PAD_TOP - CHART_PAD_BOTTOM
+  return values.map((count, i) => {
+    const y = CHART_PAD_TOP + (1 - count / yMax) * plotH
+    return {
+      x: n <= 1 ? CHART_W / 2 : (i / (n - 1)) * CHART_W,
+      y,
+      xPct: n <= 1 ? 50 : (i / (n - 1)) * 100,
+      yPct: (y / CHART_H) * 100,
+    }
+  })
 })
 
-const chartLinePoints = computed(() => {
-  const { yMax } = chartData.value
-  return dailyTimeline.value.map((d, i) => `${i},${(yMax - d.count).toFixed(2)}`).join(' ')
+const chartLinePath = computed(() => {
+  const points = chartPoints.value
+  if (points.length === 0) return ''
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`
+  let path = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1]
+    const cur = points[i]
+    const midX = ((prev.x + cur.x) / 2).toFixed(2)
+    path += ` C ${midX} ${prev.y.toFixed(2)}, ${midX} ${cur.y.toFixed(2)}, ${cur.x.toFixed(2)} ${cur.y.toFixed(2)}`
+  }
+  return path
 })
 
-const chartAreaPoints = computed(() => {
-  const { yMax, yRange, n } = chartData.value
-  if (n === 0) return ''
-  const top = dailyTimeline.value.map((d, i) => `${i},${(yMax - d.count).toFixed(2)}`).join(' ')
-  return `0,${yRange.toFixed(2)} ${top} ${n - 1},${yRange.toFixed(2)}`
+const chartAreaPath = computed(() => {
+  const points = chartPoints.value
+  if (points.length === 0) return ''
+  return `${chartLinePath.value} L ${points[points.length - 1].x.toFixed(2)} ${CHART_H} L ${points[0].x.toFixed(2)} ${CHART_H} Z`
 })
 
-const chartViewBox = computed(() => {
-  const { yRange, n } = chartData.value
-  if (n <= 1) return '0 0 1 2'
-  return `0 0 ${n - 1} ${yRange.toFixed(2)}`
+const chartLastPoint = computed(() => chartPoints.value[chartPoints.value.length - 1] || null)
+
+const chartHoveredDay = computed(() =>
+  chartHoverIndex.value >= 0 ? dailyTimeline.value[chartHoverIndex.value] || null : null,
+)
+const chartHoveredPoint = computed(() =>
+  chartHoverIndex.value >= 0 ? chartPoints.value[chartHoverIndex.value] || null : null,
+)
+
+const chartTooltipStyle = computed(() => {
+  const point = chartHoveredPoint.value
+  if (!point) return {}
+  const left = Math.min(84, Math.max(16, point.xPct))
+  const top = Math.max(30, point.yPct - 4)
+  return {
+    left: `${left}%`,
+    top: `${top}%`,
+    transform: 'translate(-50%, -100%)',
+  }
+})
+
+watch(dailyTimeline, () => {
+  chartHoverIndex.value = -1
 })
 
 // Persist active tab in URL hash so page refresh (Vite HMR) restores position
@@ -593,26 +677,6 @@ onMounted(() => {
             </h1>
           </div>
         </div>
-        <div class="flex items-center gap-2">
-          <button
-            @click="enrichCountries"
-            :disabled="enrichLoading"
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200 disabled:opacity-50"
-            :style="{ backgroundColor: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-text)' }"
-          >
-            <RefreshCw :size="12" :stroke-width="2" :class="{ 'animate-spin': enrichLoading }" />
-            IP 解析
-          </button>
-        </div>
-      </div>
-
-      <!-- Enrich message -->
-      <div
-        v-if="enrichMessage"
-        class="text-xs px-3 py-2 rounded-lg"
-        :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }"
-      >
-        {{ enrichMessage }}
       </div>
 
       <!-- ── Tab Navigation ── -->
@@ -694,7 +758,7 @@ onMounted(() => {
             :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
             <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🌍 访问者国家/地区分布</h3>
             <div v-if="countryDist.length === 0" class="space-y-2">
-              <p class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无国家数据 — 点击 "IP 解析" 按钮解析访问者IP</p>
+              <p class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无国家数据 — 访问者 IP 将自动解析地理位置</p>
             </div>
             <div v-else class="space-y-2.5">
               <div v-for="(item, i) in countryDist" :key="item.country" class="flex items-center gap-3">
@@ -712,70 +776,162 @@ onMounted(() => {
         <!-- Daily Timeline -->
         <div class="p-5 rounded-[var(--radius-lg)] border space-y-4 mt-5"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <div class="flex items-center justify-between">
-            <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">📊 7日点击趋势</h3>
+          <div class="flex items-end justify-between gap-3">
+            <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
+              📊 点击次数
+              <span class="ml-2 text-sm font-mono font-black tabular-nums" :style="{ color: 'var(--text-primary)' }">{{ chartTotal.toLocaleString() }}</span>
+            </h3>
             <span class="text-[10px] font-mono font-semibold" :style="{ color: 'var(--text-muted)' }">
-              最高 {{ Math.round(chartData.yMax) }} · 最低 {{ Math.round(chartData.yMin) }}
+              最高 {{ chartMaxCount }} · 最低 {{ chartMinCount }}
             </span>
           </div>
           <div v-if="dailyTimeline.length === 0" class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无数据</div>
           <div v-else>
-            <!-- SVG Area + Line Chart -->
-            <div class="relative h-32">
-              <svg
-                class="w-full h-full"
-                :viewBox="chartViewBox"
-                preserveAspectRatio="none"
-              >
-                <defs>
-                  <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.25" />
-                    <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.03" />
-                  </linearGradient>
-                </defs>
-                <!-- Area fill -->
-                <polygon :points="chartAreaPoints" fill="url(#trendAreaGrad)" />
-                <!-- Trend line -->
-                <polyline
-                  :points="chartLinePoints"
-                  fill="none"
-                  stroke="var(--accent)"
-                  stroke-width="0.12"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  vector-effect="non-scaling-stroke"
-                />
-              </svg>
-              <!-- Value labels -->
-              <div class="absolute inset-0 pointer-events-none">
-                <div
-                  v-for="(day, i) in dailyTimeline"
-                  :key="'vallabel'+i"
-                  class="absolute flex justify-center"
+            <div class="flex gap-3">
+              <!-- Y-axis labels -->
+              <div class="flex flex-col justify-between h-52 py-0.5 shrink-0">
+                <span
+                  v-for="tick in chartTicks"
+                  :key="'tick' + tick"
+                  class="text-[10px] font-mono tabular-nums leading-none text-right w-7"
+                  :style="{ color: 'var(--text-muted)' }"
+                >{{ tick }}</span>
+              </div>
+
+              <!-- Plot area -->
+              <div class="relative flex-1 h-52" @mouseleave="chartHoverIndex = -1">
+                <svg
+                  class="absolute inset-0 w-full h-full"
+                  :viewBox="`0 0 ${CHART_W} ${CHART_H}`"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.35" />
+                      <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02" />
+                    </linearGradient>
+                  </defs>
+
+                  <!-- Gridlines -->
+                  <line
+                    v-for="tick in chartTicks"
+                    :key="'grid' + tick"
+                    x1="0"
+                    :x2="CHART_W"
+                    :y1="CHART_PAD_TOP + (1 - tick / chartYMax) * (CHART_H - CHART_PAD_TOP - CHART_PAD_BOTTOM)"
+                    :y2="CHART_PAD_TOP + (1 - tick / chartYMax) * (CHART_H - CHART_PAD_TOP - CHART_PAD_BOTTOM)"
+                    stroke="var(--divider-color)"
+                    stroke-width="1"
+                    stroke-dasharray="4 6"
+                    vector-effect="non-scaling-stroke"
+                  />
+
+                  <!-- Area + line -->
+                  <path :d="chartAreaPath" fill="url(#trendAreaGrad)" />
+                  <path
+                    :d="chartLinePath"
+                    fill="none"
+                    stroke="var(--accent)"
+                    stroke-width="2.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    vector-effect="non-scaling-stroke"
+                  />
+
+                  <!-- Last-day guide -->
+                  <line
+                    v-if="chartLastPoint"
+                    :x1="chartLastPoint.x"
+                    :x2="chartLastPoint.x"
+                    :y1="CHART_PAD_TOP"
+                    :y2="CHART_H - CHART_PAD_BOTTOM"
+                    stroke="var(--accent)"
+                    stroke-width="1"
+                    stroke-dasharray="3 5"
+                    opacity="0.45"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
+
+                <!-- Hover hit areas -->
+                <div class="absolute inset-0 flex">
+                  <div
+                    v-for="(day, i) in dailyTimeline"
+                    :key="'hit' + i"
+                    class="h-full flex-1 cursor-crosshair"
+                    @mouseenter="chartHoverIndex = i"
+                    @mousemove="chartHoverIndex = i"
+                  ></div>
+                </div>
+
+                <!-- Last point dot -->
+                <span
+                  v-if="chartLastPoint && chartHoverIndex < 0"
+                  class="absolute w-2 h-2 rounded-full pointer-events-none"
                   :style="{
-                    left: (i / dailyTimeline.length * 100) + '%',
-                    width: (100 / dailyTimeline.length) + '%',
-                    bottom: ((day.count - chartData.yMin) / (chartData.yRange || 1) * 100).toFixed(2) + '%',
+                    left: chartLastPoint.xPct + '%',
+                    top: chartLastPoint.yPct + '%',
+                    transform: 'translate(-50%, -50%)',
+                    backgroundColor: 'var(--accent)',
+                    boxShadow: '0 0 0 3px var(--accent-soft)',
+                  }"
+                ></span>
+
+                <!-- Hovered point dot -->
+                <span
+                  v-if="chartHoveredPoint"
+                  class="absolute w-2.5 h-2.5 rounded-full pointer-events-none"
+                  :style="{
+                    left: chartHoveredPoint.xPct + '%',
+                    top: chartHoveredPoint.yPct + '%',
+                    transform: 'translate(-50%, -50%)',
+                    backgroundColor: 'var(--accent)',
+                    boxShadow: '0 0 0 4px var(--accent-soft)',
+                  }"
+                ></span>
+
+                <!-- Tooltip -->
+                <div
+                  v-if="chartHoveredDay"
+                  class="pointer-events-none absolute z-20 min-w-[160px] rounded-2xl px-4 py-3"
+                  :style="{
+                    ...chartTooltipStyle,
+                    backgroundColor: 'rgba(18, 18, 20, 0.96)',
+                    color: '#FFFFFF',
+                    boxShadow: '0 12px 30px rgba(0, 0, 0, 0.35)',
+                    border: '1px solid rgba(255, 255, 255, 0.08)',
                   }"
                 >
-                  <span
-                    class="text-[10px] font-mono font-bold tabular-nums leading-none"
-                    :style="{ color: i === dailyTimeline.length - 1 ? 'var(--accent)' : 'var(--text-muted)' }"
-                  >{{ day.count }}</span>
+                  <p class="text-[11px] font-bold tracking-wide">{{ formatDateTooltip(chartHoveredDay.date) }}</p>
+                  <div class="flex items-center justify-between gap-6 mt-2">
+                    <span class="text-[10px]" style="color: rgba(255, 255, 255, 0.55)">点击次数</span>
+                    <span class="text-sm font-mono font-black tabular-nums">{{ chartHoveredDay.count.toLocaleString() }}</span>
+                  </div>
                 </div>
               </div>
             </div>
-            <!-- Date labels below chart -->
-            <div class="flex gap-1.5 sm:gap-2 mt-1.5">
-              <div v-for="(day, i) in dailyTimeline" :key="'date'+i" class="flex-1 flex justify-center min-w-0">
+
+            <!-- X-axis labels -->
+            <div class="flex gap-3 mt-2">
+              <div class="w-7 shrink-0"></div>
+              <div class="flex-1 relative h-[18px]">
                 <span
-                  class="text-[9px] font-medium whitespace-nowrap px-1 py-0.5 rounded"
+                  v-for="(day, i) in dailyTimeline"
+                  :key="'date' + i"
+                  class="absolute top-0 text-[10px] font-mono tabular-nums whitespace-nowrap px-1 py-0.5 rounded transition-colors"
                   :style="{
-                    color: i === dailyTimeline.length - 1 ? 'var(--accent)' : 'var(--text-muted)',
-                    backgroundColor: i === dailyTimeline.length - 1 ? 'var(--accent-soft)' : 'transparent',
-                    fontWeight: i === dailyTimeline.length - 1 ? '700' : '500',
+                    left: (dailyTimeline.length <= 1 ? 50 : (i / (dailyTimeline.length - 1)) * 100) + '%',
+                    transform: i === 0
+                      ? 'translateX(0)'
+                      : i === dailyTimeline.length - 1
+                        ? 'translateX(-100%)'
+                        : 'translateX(-50%)',
+                    color: (chartHoverIndex === i || (chartHoverIndex < 0 && i === dailyTimeline.length - 1)) ? 'var(--accent)' : 'var(--text-muted)',
+                    backgroundColor: (chartHoverIndex === i || (chartHoverIndex < 0 && i === dailyTimeline.length - 1)) ? 'var(--accent-soft)' : 'transparent',
+                    fontWeight: 700,
                   }"
-                >{{ formatDateShort(day.date) }}</span>
+                >{{ formatDateAxis(day.date) }}</span>
               </div>
             </div>
           </div>
@@ -798,7 +954,7 @@ onMounted(() => {
       </template>
 
       <!-- ═══════════ USERS TAB ═══════════ -->
-      <template v-if="activeTab === 'users'">
+      <template v-if="isSuperAdmin && activeTab === 'users'">
       <section class="mt-8">
         <div class="flex items-center gap-2 mb-4">
           <Users :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
@@ -1015,7 +1171,7 @@ onMounted(() => {
       </template>
 
       <!-- ═══════════ AI SETTINGS TAB ═══════════ -->
-      <template v-if="activeTab === 'ai'">
+      <template v-if="isSuperAdmin && activeTab === 'ai'">
       <section>
         <div class="flex items-center gap-2 mb-4 mt-8">
           <Bot :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
@@ -1028,7 +1184,7 @@ onMounted(() => {
       </template>
 
       <!-- ═══════════ SETTINGS TAB ═══════════ -->
-      <template v-if="activeTab === 'settings'">
+      <template v-if="isSuperAdmin && activeTab === 'settings'">
       <section class="space-y-5">
         <div class="flex items-center gap-2">
           <Settings :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
@@ -1208,22 +1364,65 @@ onMounted(() => {
         <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
           <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🎨 默认主题</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">新用户首次访问时使用的默认主题外观。</p>
-          <div class="flex items-center gap-3 flex-wrap">
-            <label v-for="t in [{id:'apple',label:'苹果极简'},{id:'sakura',label:'樱花物语'},{id:'mint',label:'薄荷清风'},{id:'obsidian',label:'暗黑钛金'},{id:'glass',label:'奢华玻璃'},{id:'glass-light',label:'玻璃光韵'},{id:'midnight',label:'午夜蓝调'},{id:'cyberpunk',label:'赛博朋克'},{id:'forest',label:'翡翠森林'},{id:'brutal',label:'新残酷主义'}]" :key="t.id"
-              class="flex items-center gap-2 cursor-pointer">
-              <input v-model="defaultTheme" :value="t.id" type="radio" class="radio-accent" />
-              <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">{{ t.label }}</span>
-            </label>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">新用户首次访问时，浅色与深色模式分别使用的默认主题外观。</p>
+
+          <div class="space-y-2">
+            <p class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">浅色模式默认</p>
+            <div class="flex items-center gap-3 flex-wrap">
+              <label v-for="t in lightThemes" :key="t.id" class="flex items-center gap-2 cursor-pointer">
+                <input v-model="defaultLightTheme" :value="t.id" type="radio" class="radio-accent" />
+                <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">{{ t.label }}</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <p class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">深色模式默认</p>
+            <div class="flex items-center gap-3 flex-wrap">
+              <label v-for="t in darkThemes" :key="t.id" class="flex items-center gap-2 cursor-pointer">
+                <input v-model="defaultDarkTheme" :value="t.id" type="radio" class="radio-accent" />
+                <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">{{ t.label }}</span>
+              </label>
+            </div>
           </div>
         </div>
 
-        <!-- SMTP Config -->
+        <!-- Mail Service Config (SMTP / Resend) -->
         <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">📧 邮件发送服务 (SMTP)</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">配置邮件服务器以发送验证码。留空则使用 .env 环境变量或开发模式（控制台输出验证码）。</p>
+          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">📧 邮件发送服务</h3>
+          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">选择一种邮件发送方式，用于发送注册/重置密码验证码。留空时回退到 .env 配置或开发模式（控制台输出验证码）。</p>
+
+          <!-- Provider selector -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              @click="mailProvider = 'smtp'"
+              class="p-4 rounded-lg border text-left cursor-pointer transition-all duration-200"
+              :style="{
+                backgroundColor: mailProvider === 'smtp' ? 'var(--accent-soft)' : 'var(--bg-input)',
+                borderColor: mailProvider === 'smtp' ? 'var(--accent)' : 'var(--border-input)',
+              }"
+            >
+              <div class="text-lg mb-1">📮</div>
+              <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">SMTP</div>
+              <div class="text-[10px] mt-0.5" :style="{ color: 'var(--text-muted)' }">传统邮件服务器（QQ / 163 / 企业邮箱等）</div>
+            </button>
+            <button
+              @click="mailProvider = 'resend'"
+              class="p-4 rounded-lg border text-left cursor-pointer transition-all duration-200"
+              :style="{
+                backgroundColor: mailProvider === 'resend' ? 'var(--accent-soft)' : 'var(--bg-input)',
+                borderColor: mailProvider === 'resend' ? 'var(--accent)' : 'var(--border-input)',
+              }"
+            >
+              <div class="text-lg mb-1">⚡</div>
+              <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">Resend</div>
+              <div class="text-[10px] mt-0.5" :style="{ color: 'var(--text-muted)' }">API 方式发送，适合已有 Resend 账户与验证域名</div>
+            </button>
+          </div>
+
+          <!-- SMTP fields -->
+          <div v-if="mailProvider === 'smtp'" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="space-y-1.5">
               <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">SMTP 主机</label>
               <div class="relative">
@@ -1253,7 +1452,7 @@ onMounted(() => {
               </div>
             </div>
             <div class="space-y-1.5">
-              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">密码</label>
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">密码 / 授权码</label>
               <input v-model="smtpPass" type="password" autocomplete="new-password" :placeholder="smtpPassConfigured ? '•••••••• (已配置，留空不变)' : 'SMTP 授权密码'"
                 class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                 :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
@@ -1263,7 +1462,7 @@ onMounted(() => {
               <input v-model="smtpFrom" type="text" autocomplete="new-password" placeholder='noreply@example.com'
                 class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
                 :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
-              <p class="text-[10px] mt-1" :style="{ color: 'var(--text-muted)' }">留空则自动使用SMTP用户名作为发件人地址</p>
+              <p class="text-[10px] mt-1" :style="{ color: 'var(--text-muted)' }">留空则自动使用 SMTP 用户名作为发件人地址</p>
             </div>
             <div class="sm:col-span-2">
               <label class="flex items-center gap-2 cursor-pointer">
@@ -1272,6 +1471,28 @@ onMounted(() => {
               </label>
             </div>
           </div>
+
+          <!-- Resend fields -->
+          <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">Resend API Key</label>
+              <input v-model="resendApiKey" type="password" autocomplete="new-password" :placeholder="resendKeyConfigured ? '•••••••• (已配置，留空不变)' : 're_...'"
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+              <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">在 Resend 控制台 → API Keys 创建</p>
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">发件人地址</label>
+              <input v-model="resendFrom" type="text" autocomplete="new-password" placeholder='NAX <noreply@yourdomain.com>'
+                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+              <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">需使用已在 Resend 验证的域名</p>
+            </div>
+            <p class="text-[10px] sm:col-span-2" :style="{ color: 'var(--text-muted)' }">
+              提示：测试邮件会发送到当前管理员邮箱。若域名未验证，Resend 会返回 403 错误。
+            </p>
+          </div>
+
           <!-- Test button inline -->
           <div class="flex items-center gap-3 pt-2">
             <button
@@ -1282,7 +1503,7 @@ onMounted(() => {
             >
               <Send v-if="!smtpTestSending" :size="12" :stroke-width="2" />
               <Loader2 v-else :size="12" :stroke-width="2" class="animate-spin" />
-              {{ smtpTestSending ? '发送中...' : '发送测试邮件给自己' }}
+              {{ smtpTestSending ? '发送中...' : '发送测试邮件到当前管理员邮箱' }}
             </button>
             <span
               v-if="smtpTestResult"

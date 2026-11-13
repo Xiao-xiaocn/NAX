@@ -14,7 +14,7 @@ const { customizationEnabled } = useNavData()
 
 const activeCategoryId = ref('')
 
-const currentUserId = auth?.currentUserId?.value || null
+const currentUserId = computed(() => auth?.currentUserId?.value || null)
 const isSuperAdmin = computed(() => auth?.isSuperAdmin?.value ?? false)
 
 // Can user customize? Per-user override > global setting
@@ -26,9 +26,9 @@ const canUserCustomize = computed(() => {
 })
 
 function isCategoryOwner(cat) {
-  if (!currentUserId) return false
+  if (!currentUserId.value) return false
   // User's own categories
-  if (cat.user_id == currentUserId) return true
+  if (cat.user_id == currentUserId.value) return true
   // Super admin can manage system default categories
   if (cat.user_id === null && isSuperAdmin.value) return true
   return false

@@ -6,6 +6,7 @@ import {
   Copy, Flag, X, Check, Info,
 } from '@lucide/vue'
 import IconRenderer from './admin/IconRenderer.vue'
+import { useNavData } from '../composables/useNavData'
 
 const props = defineProps({
   link: { type: Object, required: true },
@@ -17,6 +18,7 @@ const emit = defineEmits(['edit', 'delete'])
 
 const clicks = inject('clicks', null)
 const auth = inject('auth', null)
+const { customizationEnabled } = useNavData()
 
 // Reactive ownership check — computed directly from injected auth
 // Handles both user-owned links (user_id matches) and system defaults (super admin)
@@ -28,6 +30,21 @@ const isOwnerReactive = computed(() => {
   // Super admin can edit system default links
   if (props.link.user_id === null && auth?.isSuperAdmin?.value) return true
   return false
+})
+
+// Can this user edit/delete links at all?
+const canCustomize = computed(() => {
+  const override = auth?.canCustomize?.value
+  if (override === 1) return true
+  if (override === 0) return false
+  return customizationEnabled.value
+})
+
+// Owner + customization permission (super admins bypass the global switch)
+const canModify = computed(() => {
+  if (!auth?.isLoggedIn?.value) return false
+  if (!(props.isOwner || isOwnerReactive.value)) return false
+  return !!auth?.isSuperAdmin?.value || canCustomize.value
 })
 
 const safeUrl = computed(() => {
@@ -73,7 +90,7 @@ function handleContextMenu(e) {
   const vh = window.innerHeight
   const menuW = 200
   let menuH = 80  // base: 查看详情 + 复制链接
-  if (auth?.isLoggedIn?.value && (props.isOwner || isOwnerReactive.value)) menuH += 72  // separator + 编辑 + 删除
+  if (canModify.value) menuH += 72  // separator + 编辑 + 删除
   if (auth?.isLoggedIn?.value && !(props.isOwner || isOwnerReactive.value)) menuH += 36  // 举报链接
   if (auth?.isAdmin?.value) menuH += 108  // separator + 管理员工具
 
@@ -402,7 +419,7 @@ onUnmounted(() => {
   >
     <!-- Edit overlay (edit mode, always visible when user owns link) -->
     <div
-      v-if="editMode && (isOwner || isOwnerReactive)"
+      v-if="editMode && canModify"
       class="absolute top-2 right-2 flex items-center gap-0.5 z-10"
     >
       <button
@@ -557,7 +574,7 @@ onUnmounted(() => {
         </button>
 
         <!-- Edit / Delete (link owner only) -->
-        <template v-if="auth?.isLoggedIn?.value && (isOwner || isOwnerReactive)">
+        <template v-if="canModify">
           <div class="my-1 border-t" :style="{ borderColor: 'var(--border-card)' }"></div>
           <button
             @click="editLink"

@@ -11,17 +11,10 @@ import CustomSelect from '../CustomSelect.vue'
 const PROVIDERS = {
   deepseek: {
     label: 'DeepSeek',
-    description: 'DeepSeek V4 Flash / V3',
+    description: 'DeepSeek V4.1 Flash / V4 Pro',
     baseURL: 'https://api.deepseek.com',
-    models: ['deepseek-v4-flash', 'deepseek-chat'],
+    models: ['deepseek-flash', 'deepseek-v4-pro'],
     icon: '🔮',
-  },
-  openai: {
-    label: 'OpenAI',
-    description: 'GPT-4o / GPT-4.1 / o4',
-    baseURL: 'https://api.openai.com',
-    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'o4-mini'],
-    icon: '🧠',
   },
   custom: {
     label: '自定义',
@@ -32,12 +25,21 @@ const PROVIDERS = {
   },
 }
 
+// Legacy DeepSeek model names → current names
+const LEGACY_DEEPSEEK_MODELS = {
+  'deepseek-v4-flash': 'deepseek-flash',
+  'deepseek-chat': 'deepseek-flash',
+}
+
 // ── State ─────────────────────────────────────
 
 const loading = ref(true)
 const saving = ref(false)
+const testing = ref(false)
 const toast = ref('')
 const toastType = ref('success')
+const testResult = ref('')
+const testOk = ref(false)
 const showKey = ref(false)
 
 const aiEnabled = ref(false)
@@ -49,6 +51,7 @@ const customModel = ref('')
 
 // Track original key for masking
 const hasExistingKey = ref(false)
+let loadingSettings = false
 
 const providerKeys = Object.keys(PROVIDERS)
 
@@ -88,6 +91,7 @@ onMounted(async () => {
 
 async function loadSettings() {
   loading.value = true
+  loadingSettings = true
   try {
     const token = localStorage.getItem('nax-session')
     const s = token ? JSON.parse(token) : null
@@ -99,9 +103,13 @@ async function loadSettings() {
     const st = data.settings || {}
 
     aiEnabled.value = st.ai_autocomplete_enabled === 'true'
-    provider.value = st.ai_provider || 'deepseek'
+    // Keep only DeepSeek / custom; legacy "openai" config falls back to custom
+    provider.value = st.ai_provider === 'deepseek' ? 'deepseek' : 'custom'
     apiBase.value = st.ai_api_base || PROVIDERS[provider.value]?.baseURL || ''
-    model.value = st.ai_model || (PROVIDERS[provider.value]?.models[0] || '')
+    const loadedModel = st.ai_model || (PROVIDERS[provider.value]?.models[0] || '')
+    model.value = provider.value === 'deepseek'
+      ? (LEGACY_DEEPSEEK_MODELS[loadedModel] || loadedModel)
+      : loadedModel
 
     if (st.ai_api_key) {
       hasExistingKey.value = true
@@ -113,12 +121,14 @@ async function loadSettings() {
   } catch (err) {
     showToast('加载 AI 设置失败: ' + err.message, 'error')
   } finally {
+    loadingSettings = false
     loading.value = false
   }
 }
 
-// Auto-fill base URL on provider change
+// Auto-fill base URL on provider change (skip while loading saved settings)
 watch(provider, (newProvider) => {
+  if (loadingSettings) return
   const cfg = PROVIDERS[newProvider]
   if (cfg && cfg.baseURL) {
     apiBase.value = cfg.baseURL
@@ -129,7 +139,7 @@ watch(provider, (newProvider) => {
   } else {
     model.value = ''
   }
-})
+}, { flush: 'sync' })
 
 async function saveSettings() {
   saving.value = true
@@ -170,11 +180,34 @@ async function saveSettings() {
     }
 
     showToast('AI 设置已保存', 'success')
-    window.location.reload()
+    await loadSettings()
   } catch (err) {
     showToast('保存失败: ' + err.message, 'error')
   } finally {
     saving.value = false
+  }
+}
+
+async function testConnection() {
+  testing.value = true
+  testResult.value = ''
+  testOk.value = false
+  try {
+    const token = localStorage.getItem('nax-session')
+    const s = token ? JSON.parse(token) : null
+    const res = await fetch('/api/admin/ai/test', {
+      method: 'POST',
+      headers: s?.token ? { Authorization: `Bearer ${s.token}` } : {},
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || '连接测试失败')
+    testOk.value = true
+    testResult.value = data.message || '连接成功'
+  } catch (err) {
+    testOk.value = false
+    testResult.value = err.message
+  } finally {
+    testing.value = false
   }
 }
 
@@ -239,10 +272,10 @@ function showToast(msg, type = 'success') {
             🤖 AI 模型提供商
           </h3>
           <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
-            选择 AI 服务提供商。DeepSeek 和 OpenAI 使用标准的 OpenAI 兼容 API。
+            选择 AI 服务提供商。DeepSeek 与自定义服务均使用标准的 OpenAI 兼容 API。
           </p>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               v-for="key in providerKeys"
               :key="key"
@@ -366,8 +399,8 @@ function showToast(msg, type = 'success') {
         </div>
       </template>
 
-      <!-- ═══ Save ═══ -->
-      <div class="flex items-center gap-3">
+      <!-- ═══ Save & Test ═══ -->
+      <div class="flex flex-wrap items-center gap-3">
         <button
           @click="saveSettings"
           :disabled="saving"
@@ -378,6 +411,16 @@ function showToast(msg, type = 'success') {
           <Save v-else :size="12" :stroke-width="2" />
           {{ saving ? '保存中...' : '保存 AI 设置' }}
         </button>
+        <button
+          @click="testConnection"
+          :disabled="testing"
+          class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
+          :style="{ backgroundColor: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-text)' }"
+        >
+          <Loader2 v-if="testing" :size="12" :stroke-width="2" class="animate-spin" />
+          <Bot v-else :size="12" :stroke-width="2" />
+          {{ testing ? '测试中...' : '测试连接' }}
+        </button>
         <span
           v-if="toast"
           class="text-[11px] font-semibold"
@@ -385,7 +428,20 @@ function showToast(msg, type = 'success') {
         >
           {{ toast }}
         </span>
+        <span
+          v-if="testResult"
+          class="text-[11px] font-semibold"
+          :style="{ color: testOk ? '#22C55E' : '#EF4444' }"
+        >
+          {{ testResult }}
+        </span>
       </div>
+
+      <!-- ═══ Permission note ═══ -->
+      <p class="text-[10px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
+        仅超级管理员可配置此页面。普通用户还需要管理员在「用户 → 权限设置」中开启 AI 权限（can_use_ai），
+        且全局 AI 开关必须处于开启状态，AI 补全按钮才会显示。
+      </p>
     </template>
   </div>
 </template>

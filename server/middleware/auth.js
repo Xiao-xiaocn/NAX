@@ -58,8 +58,14 @@ export function verifyToken(token) {
 
     const expected = crypto.createHmac('sha256', JWT_SECRET)
       .update(`${headerB64}.${bodyB64}`)
-      .digest('base64url')
-    if (sigB64 !== expected) return null
+      .digest()
+    let actual
+    try {
+      actual = Buffer.from(sigB64, 'base64url')
+    } catch {
+      return null
+    }
+    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null
 
     const payload = JSON.parse(Buffer.from(bodyB64, 'base64url').toString())
     if (payload.exp < Date.now()) return null
@@ -100,9 +106,9 @@ export async function requireAuth(req, res, next) {
       return res.status(401).json({ error: '登录已过期，请重新登录' })
     }
 
-    // Re-verify admin roles from database (token may be stale after demotion)
+    // Re-verify permission flags from database (token may be stale after permission changes)
     const [rows] = await pool.query(
-      'SELECT is_admin, is_super_admin FROM users WHERE id = ?',
+      'SELECT is_admin, is_super_admin, can_customize, can_use_ai FROM users WHERE id = ?',
       [user.id],
     )
     if (rows.length === 0) {
@@ -113,6 +119,8 @@ export async function requireAuth(req, res, next) {
       ...user,
       is_admin: !!(rows[0].is_admin || rows[0].is_super_admin),
       is_super_admin: !!rows[0].is_super_admin,
+      can_customize: rows[0].can_customize,
+      can_use_ai: !!rows[0].can_use_ai,
     }
     next()
   } catch (err) {
@@ -138,7 +146,7 @@ export async function requireSuperAdmin(req, res, next) {
 
     // Query DB for both is_admin and is_super_admin
     const [rows] = await pool.query(
-      'SELECT is_admin, is_super_admin FROM users WHERE id = ?',
+      'SELECT is_admin, is_super_admin, can_customize, can_use_ai FROM users WHERE id = ?',
       [user.id],
     )
     if (rows.length === 0) {
@@ -151,7 +159,13 @@ export async function requireSuperAdmin(req, res, next) {
       return res.status(403).json({ error: '无权访问，需要超级管理员权限' })
     }
 
-    req.user = { ...user, is_admin: true, is_super_admin: true }
+    req.user = {
+      ...user,
+      is_admin: true,
+      is_super_admin: true,
+      can_customize: rows[0].can_customize,
+      can_use_ai: !!rows[0].can_use_ai,
+    }
     next()
   } catch (err) {
     console.error('[auth/requireSuperAdmin]', err)
@@ -186,7 +200,7 @@ export async function requireAdmin(req, res, next) {
   // Check is_admin / is_super_admin in database
   try {
     const [rows] = await pool.query(
-      'SELECT is_admin, is_super_admin FROM users WHERE id = ?',
+      'SELECT is_admin, is_super_admin, can_customize, can_use_ai FROM users WHERE id = ?',
       [user.id],
     )
     if (rows.length === 0 || (!rows[0].is_admin && !rows[0].is_super_admin)) {
@@ -195,6 +209,8 @@ export async function requireAdmin(req, res, next) {
     req.user = user
     req.user.is_admin = !!(rows[0].is_admin || rows[0].is_super_admin)
     req.user.is_super_admin = !!rows[0].is_super_admin
+    req.user.can_customize = rows[0].can_customize
+    req.user.can_use_ai = !!rows[0].can_use_ai
     next()
   } catch (err) {
     console.error('[auth/requireAdmin]', err)

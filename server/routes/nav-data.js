@@ -336,13 +336,10 @@ router.delete('/categories/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params
 
-    // System default categories (user_id IS NULL) require super admin to delete
+    // Check category exists
     const [cat] = await pool.query('SELECT user_id FROM categories WHERE id = ?', [id])
     if (cat.length === 0) {
       return res.status(404).json({ error: '分类不存在' })
-    }
-    if (cat[0].user_id === null && !req.user.is_super_admin) {
-      return res.status(403).json({ error: '系统默认分类只能由超级管理员删除' })
     }
 
     // Check for existing links (skip if force=true, CASCADE will clean up)
@@ -512,13 +509,10 @@ router.delete('/links/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params
 
-    // System default links (user_id IS NULL) require super admin to delete
+    // Check link exists
     const [link] = await pool.query('SELECT user_id FROM nav_links WHERE id = ?', [id])
     if (link.length === 0) {
       return res.status(404).json({ error: '链接不存在' })
-    }
-    if (link[0].user_id === null && !req.user.is_super_admin) {
-      return res.status(403).json({ error: '系统默认链接只能由超级管理员删除' })
     }
 
     const [result] = await pool.query('DELETE FROM nav_links WHERE id = ?', [id])

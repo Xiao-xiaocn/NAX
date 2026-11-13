@@ -144,20 +144,20 @@ async function handleDeleteLink(link) {
 }
 
 // ── Ownership helpers ──
-const currentUserId = auth?.currentUserId?.value || null
-const isSuperAdmin = auth?.isSuperAdmin?.value || false
+const currentUserId = computed(() => auth?.currentUserId?.value || null)
+const isSuperAdmin = computed(() => auth?.isSuperAdmin?.value || false)
 
 function isCategoryOwner(cat) {
-  if (!currentUserId) return false
-  if (cat.user_id == currentUserId) return true
+  if (!currentUserId.value) return false
+  if (cat.user_id == currentUserId.value) return true
   // Super admin can manage system default categories
-  if (cat.user_id === null && isSuperAdmin) return true
+  if (cat.user_id === null && isSuperAdmin.value) return true
   return false
 }
 
 function isLinkOwner(link) {
-  if (!currentUserId) return false
-  return link.user_id == currentUserId
+  if (!currentUserId.value) return false
+  return link.user_id == currentUserId.value
 }
 
 // ── Active category for new link ──

@@ -94,6 +94,13 @@ export const config = {
     from: process.env.SMTP_FROM || '',
   },
 
+  /** 邮件服务提供商（smtp | resend），DB 设置优先于环境变量 */
+  mail: {
+    provider: process.env.MAIL_PROVIDER || 'smtp',
+    resendApiKey: process.env.RESEND_API_KEY || '',
+    resendFrom: process.env.RESEND_FROM || '',
+  },
+
   /** 站点品牌默认值（来自 .env，运行时可通过管理后台覆盖） */
   branding: {
     siteName: process.env.VITE_SITE_NAME || '极客全栈导航站',

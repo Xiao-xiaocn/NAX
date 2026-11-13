@@ -7,7 +7,6 @@ import {
 } from '@lucide/vue'
 import { useNavData } from '../../composables/useNavData'
 import { useSortable } from '../../composables/useSortable'
-import { useAuth } from '../../composables/useAuth'
 const { confirm, alert } = inject('confirm', {})
 import CategoryFormModal from './CategoryFormModal.vue'
 import LinkFormModal from './LinkFormModal.vue'
@@ -21,13 +20,6 @@ const {
   createLink, updateLink, deleteLink, reorderLinks,
 } = useNavData()
 const { initSortable } = useSortable()
-const { isSuperAdmin } = useAuth()
-
-// System default items (user_id IS NULL) can only be deleted by super admin
-function canDeleteItem(item) {
-  if (item.user_id === null && !isSuperAdmin.value) return false
-  return true
-}
 
 // ── UI State ───────────────────────────────────
 const selectedCategoryId = ref('')
@@ -446,7 +438,6 @@ function openClickDetail(link) {
                 <Edit3 :size="12" :stroke-width="1.5" />
               </button>
               <button
-                v-if="canDeleteItem(cat)"
                 @click.stop="handleDeleteCategory(cat)"
                 class="p-1 rounded hover:opacity-70 transition-opacity"
                 style="color: #EF4444"
@@ -634,7 +625,6 @@ function openClickDetail(link) {
                 <Edit3 :size="12" :stroke-width="1.5" />
               </button>
               <button
-                v-if="canDeleteItem(link)"
                 @click="handleDeleteLink(link)"
                 class="p-1 rounded hover:opacity-70 transition-opacity"
                 style="color: #EF4444"

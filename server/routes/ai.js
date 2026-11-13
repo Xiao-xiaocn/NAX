@@ -1,6 +1,6 @@
 import { Router } from 'express'
-import pool from '../db.js'
 import { requireAuth } from '../middleware/auth.js'
+import { loadAIConfig, normalizeBaseURL } from '../services/ai.js'
 
 const router = Router()
 
@@ -31,71 +31,6 @@ setInterval(() => {
     if (now > val.resetAt) rateLimitMap.delete(key)
   }
 }, 300_000)
-
-// ── AI config loader ─────────────────────────────
-
-async function loadAIConfig() {
-  const [rows] = await pool.query(
-    "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('ai_provider', 'ai_api_key', 'ai_api_base', 'ai_model', 'ai_autocomplete_enabled')"
-  )
-  const cfg = {}
-  for (const r of rows) {
-    cfg[r.setting_key] = r.setting_value
-  }
-  return {
-    enabled: cfg.ai_autocomplete_enabled === 'true',
-    provider: cfg.ai_provider || 'deepseek',
-    apiKey: cfg.ai_api_key || '',
-    apiBase: cfg.ai_api_base || 'https://api.deepseek.com',
-    model: cfg.ai_model || 'deepseek-v4-flash',
-  }
-}
-
-// ── SSRF-safe URL normalization ──────────────────
-
-// Private / reserved IP ranges that must never be targeted
-const BLOCKED_HOST_PATTERNS = [
-  /^127\./,                    // loopback
-  /^10\./,                     // class A private
-  /^172\.(1[6-9]|2\d|3[01])\./, // class B private
-  /^192\.168\./,               // class C private
-  /^169\.254\./,               // link-local
-  /^0\.0\.0\.0$/,
-  /^localhost$/i,
-  /^\[?::1\]?$/,
-  /^\[?fc00:/i,                // IPv6 unique local
-  /^\[?fe80:/i,                // IPv6 link-local
-]
-
-function isBlockedHost(hostname) {
-  return BLOCKED_HOST_PATTERNS.some(p => p.test(hostname))
-}
-
-function normalizeBaseURL(base) {
-  let url = base.trim().replace(/\/+$/, '')
-
-  // Require HTTPS
-  if (!/^https:\/\//i.test(url)) {
-    throw new Error('AI API Base URL 必须使用 HTTPS 协议')
-  }
-
-  // Parse and validate hostname
-  let parsed
-  try {
-    parsed = new URL(url)
-  } catch {
-    throw new Error('AI API Base URL 格式无效')
-  }
-
-  if (isBlockedHost(parsed.hostname)) {
-    throw new Error('AI API Base URL 不允许指向内网地址')
-  }
-
-  if (!url.endsWith('/v1')) {
-    url += '/v1'
-  }
-  return url
-}
 
 // ── POST /api/ai/autocomplete ────────────────────
 
@@ -129,9 +64,9 @@ router.post('/autocomplete', requireAuth, async (req, res) => {
     }
 
     // 2. Build prompt from provided fields
-    const { link_id, title, url, categories } = req.body
+    const { link_id, title, url, categories } = req.body || {}
 
-    if (!link_id && !title && !url) {
+    if (![link_id, title, url].some(v => typeof v === 'string' && v.trim())) {
       return res.status(400).json({
         error: '请至少填写链接ID、标题或URL中的一项',
       })
@@ -176,28 +111,41 @@ ${given.join('\n')}
     // 3. Call AI provider (SSRF-protected, HTTPS-enforced)
     let apiBase
     try {
-      apiBase = normalizeBaseURL(config.apiBase)
+      apiBase = await normalizeBaseURL(config.apiBase)
     } catch (err) {
       return res.status(500).json({ error: err.message })
     }
 
-    const response = await fetch(`${apiBase}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${config.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.3,
-        max_tokens: 1024,
-        response_format: { type: 'json_object' },
-      }),
-    })
+    let response
+    try {
+      response = await fetch(`${apiBase}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${config.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature: 0.3,
+          max_tokens: 1024,
+          response_format: { type: 'json_object' },
+        }),
+        signal: AbortSignal.timeout(30000),
+        redirect: 'manual',
+      })
+    } catch (err) {
+      return res.status(502).json({
+        error: `无法连接 AI 服务：${err.name === 'TimeoutError' ? '请求超时（30s）' : err.message}`,
+      })
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      return res.status(502).json({ error: 'AI 服务返回重定向，已拒绝（SSRF 防护）' })
+    }
 
     if (!response.ok) {
       const errText = await response.text()

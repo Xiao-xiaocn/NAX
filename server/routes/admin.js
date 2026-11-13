@@ -1,18 +1,11 @@
 import { Router } from 'express'
-import crypto from 'crypto'
 import pool from '../db.js'
 import { requireAdmin, requireSuperAdmin } from '../middleware/auth.js'
-import { resolveAndPersistCountry, resolveCountry } from '../services/geoip.js'
+import { getMailConfig, sendVerificationEmail } from '../mailer.js'
+import { loadAIConfig, normalizeBaseURL } from '../services/ai.js'
+import { hashPassword } from '../services/password.js'
 
 const router = Router()
-
-// ── Helpers ───────────────────────────────────────
-
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex')
-  const hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex')
-  return `${salt}:${hash}`
-}
 
 // All admin routes require admin authentication
 router.use(requireAdmin)
@@ -22,7 +15,7 @@ router.use(requireAdmin)
 router.get('/users', async (req, res) => {
   try {
     const [users] = await pool.query(
-      'SELECT id, username, email, is_admin, is_super_admin, max_categories, max_links, hide_default_nav, can_customize, created_at, updated_at FROM users ORDER BY created_at DESC',
+      'SELECT id, username, email, is_admin, is_super_admin, max_categories, max_links, hide_default_nav, can_customize, can_use_ai, created_at, updated_at FROM users ORDER BY created_at DESC',
     )
     res.json({ users })
   } catch (err) {
@@ -80,7 +73,7 @@ router.post('/users', requireSuperAdmin, async (req, res) => {
     }
 
     // Create user
-    const passwordHash = hashPassword(password)
+    const passwordHash = await hashPassword(password)
     const adminFlag = is_admin ? 1 : 0
     const superFlag = is_super_admin ? 1 : 0
     const [result] = await pool.query(
@@ -277,49 +270,6 @@ router.get('/analytics', async (req, res) => {
     })
   } catch (err) {
     console.error('[admin/analytics]', err)
-    res.status(500).json({ error: '服务器内部错误' })
-  }
-})
-
-// ── GET /api/admin/analytics/enrich-countries ─────
-// Resolve countries for unresolved IPs (async enhancement)
-
-router.get('/analytics/enrich-countries', async (req, res) => {
-  try {
-    // Find IPs without country info
-    const [unresolved] = await pool.query(
-      `SELECT DISTINCT ip_address
-       FROM clicks
-       WHERE country = '' AND ip_address NOT IN ('127.0.0.1', '::1', 'localhost', '')
-       LIMIT 100`,
-    )
-
-    if (unresolved.length === 0) {
-      return res.json({ message: '所有IP已解析', resolved: 0, total: 0 })
-    }
-
-    let resolved = 0
-    for (const row of unresolved) {
-      const ip = row.ip_address
-      // Strip IPv6 prefix
-      const cleanIP = ip.startsWith('::ffff:') ? ip.slice(7) : ip
-      const country = await resolveCountry(cleanIP)
-      if (country !== '未知') {
-        await pool.query(
-          'UPDATE clicks SET country = ? WHERE ip_address = ?',
-          [country, ip],
-        )
-        resolved++
-      }
-    }
-
-    res.json({
-      message: `已解析 ${resolved}/${unresolved.length} 个IP`,
-      resolved,
-      total: unresolved.length,
-    })
-  } catch (err) {
-    console.error('[admin/enrich]', err)
     res.status(500).json({ error: '服务器内部错误' })
   }
 })
@@ -546,6 +496,7 @@ const SENSITIVE_KEYS = new Set([
   'smtp_host',
   'smtp_user',
   'smtp_pass',
+  'resend_api_key',
 ])
 
 function maskSensitive(key, value) {
@@ -556,7 +507,7 @@ function maskSensitive(key, value) {
     : value.slice(0, 3) + '****' + value.slice(-4)
 }
 
-router.get('/settings', async (_req, res) => {
+router.get('/settings', requireSuperAdmin, async (_req, res) => {
   try {
     const [rows] = await pool.query('SELECT setting_key, setting_value FROM settings')
     const settings = {}
@@ -587,7 +538,9 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
       favicon_priority,
       site_name, site_tagline, site_icon,
       default_theme,
+      default_light_theme, default_dark_theme,
       smtp_host, smtp_port, smtp_secure, smtp_user, smtp_pass, smtp_from,
+      mail_provider, resend_api_key, resend_from,
     } = req.body
 
     const updates = []
@@ -625,8 +578,8 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
     }
 
     if (ai_provider !== undefined) {
-      if (!['deepseek', 'openai', 'custom'].includes(ai_provider)) {
-        return res.status(400).json({ error: 'ai_provider 必须为 deepseek, openai 或 custom' })
+      if (!['deepseek', 'custom'].includes(ai_provider)) {
+        return res.status(400).json({ error: 'ai_provider 必须为 deepseek 或 custom' })
       }
       updates.push(['ai_provider', ai_provider])
     }
@@ -670,11 +623,27 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
     }
 
     // Default theme
+    // Default theme (legacy single value) + separate light/dark defaults
+    const LIGHT_THEME_IDS = ['apple', 'sakura', 'mint', 'glass-light', 'brutal']
+    const DARK_THEME_IDS = ['midnight', 'obsidian', 'glass', 'cyberpunk', 'forest']
+
     if (default_theme !== undefined) {
-      if (!['apple', 'sakura', 'mint', 'obsidian', 'glass', 'glass-light', 'midnight', 'cyberpunk', 'forest', 'brutal'].includes(default_theme)) {
-        return res.status(400).json({ error: 'default_theme 必须为 apple, sakura, mint, obsidian, glass, glass-light, midnight, cyberpunk, forest 或 brutal' })
+      if (![...LIGHT_THEME_IDS, ...DARK_THEME_IDS].includes(default_theme)) {
+        return res.status(400).json({ error: 'default_theme 值不合法' })
       }
       updates.push(['default_theme', default_theme])
+    }
+    if (default_light_theme !== undefined) {
+      if (!LIGHT_THEME_IDS.includes(default_light_theme)) {
+        return res.status(400).json({ error: `default_light_theme 必须为 ${LIGHT_THEME_IDS.join(', ')}` })
+      }
+      updates.push(['default_light_theme', default_light_theme])
+    }
+    if (default_dark_theme !== undefined) {
+      if (!DARK_THEME_IDS.includes(default_dark_theme)) {
+        return res.status(400).json({ error: `default_dark_theme 必须为 ${DARK_THEME_IDS.join(', ')}` })
+      }
+      updates.push(['default_dark_theme', default_dark_theme])
     }
 
     // SMTP settings (store as-is, mailer reads from DB)
@@ -685,6 +654,20 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
     if (smtp_pass !== undefined && smtp_pass !== '') updates.push(['smtp_pass', smtp_pass])
     if (smtp_from !== undefined) updates.push(['smtp_from', smtp_from])
 
+    // Mail provider selection (smtp | resend)
+    if (mail_provider !== undefined) {
+      if (!['smtp', 'resend'].includes(mail_provider)) {
+        return res.status(400).json({ error: 'mail_provider 必须为 smtp 或 resend' })
+      }
+      updates.push(['mail_provider', mail_provider])
+    }
+    if (resend_api_key !== undefined && String(resend_api_key).trim() !== '') {
+      updates.push(['resend_api_key', String(resend_api_key).trim()])
+    }
+    if (resend_from !== undefined) {
+      updates.push(['resend_from', String(resend_from).trim().slice(0, 200)])
+    }
+
     for (const [key, value] of updates) {
       await pool.query(
         `INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)
@@ -693,8 +676,8 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
       )
     }
 
-    // Reset mailer transporter if SMTP settings changed
-    if (updates.some(([k]) => k.startsWith('smtp_'))) {
+    // Reset mailer transporter/cache if mail settings changed
+    if (updates.some(([k]) => k.startsWith('smtp_') || k.startsWith('resend_') || k === 'mail_provider')) {
       try {
         const { resetTransporter } = await import('../mailer.js')
         resetTransporter()
@@ -704,7 +687,7 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
     const [rows] = await pool.query('SELECT setting_key, setting_value FROM settings')
     const settings = {}
     for (const r of rows) {
-      settings[r.setting_key] = r.setting_value
+      settings[r.setting_key] = maskSensitive(r.setting_key, r.setting_value)
     }
     res.json({ settings, message: '设置已保存' })
   } catch (err) {
@@ -717,27 +700,32 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
 
 router.post('/settings/test-email', requireSuperAdmin, async (req, res) => {
   try {
-    // Reset cached transporter so it picks up any newly-saved settings
-    const { resetTransporter, getTransporter, sendVerificationEmail } = await import('../mailer.js')
+    // Reset cached config so it picks up any newly-saved settings
+    const { resetTransporter } = await import('../mailer.js')
     resetTransporter()
 
-    const { from } = await getTransporter()
-    // Extract email from "Name <email>" format
-    const emailMatch = from.match(/<([^>]+)>/)
-    const targetEmail = emailMatch ? emailMatch[1] : from
+    const cfg = await getMailConfig()
+    const targetEmail = req.user?.email || ''
 
     if (!targetEmail || !targetEmail.includes('@')) {
-      return res.status(400).json({ error: '无法获取发件人邮箱，请先填写 SMTP 用户名或发件人地址' })
+      return res.status(400).json({ error: '无法获取当前管理员邮箱，请重新登录后重试' })
     }
 
     await sendVerificationEmail(targetEmail, '000000', 'test')
 
-    res.json({ message: `测试邮件已发送至 ${targetEmail}，请检查收件箱` })
+    const providerLabel = cfg.provider === 'resend' ? 'Resend' : 'SMTP'
+    const isStub = (cfg.provider === 'resend' && !cfg.apiKey) || (cfg.provider === 'smtp' && !cfg.host)
+    if (isStub) {
+      return res.json({
+        message: `开发模式：${providerLabel} 未配置，测试邮件未真实发送，内容已输出到 API 控制台`,
+      })
+    }
+    res.json({ message: `测试邮件已通过 ${providerLabel} 发送至 ${targetEmail}，请检查收件箱` })
   } catch (err) {
     console.error('[admin/test-email]', err)
     const code = err.code || ''
     const response = err.response || err.message || ''
-    if (code === 'ESMTP_NOT_CONFIGURED') {
+    if (code === 'ESMTP_NOT_CONFIGURED' || code === 'ERESEND_NOT_CONFIGURED' || code.startsWith('ERESEND_')) {
       return res.status(500).json({ error: err.message })
     }
     if (code === 'EAUTH' || /535|auth|login fail/i.test(response)) {
@@ -747,6 +735,82 @@ router.post('/settings/test-email', requireSuperAdmin, async (req, res) => {
       return res.status(500).json({ error: `无法连接邮件服务器：${response}` })
     }
     res.status(500).json({ error: `邮件发送失败：${response || err.message}` })
+  }
+})
+
+// ── POST /api/admin/ai/test ───────────────────────
+// Verify the saved AI provider configuration.
+
+router.post('/ai/test', requireSuperAdmin, async (req, res) => {
+  try {
+    const cfg = await loadAIConfig()
+
+    if (!cfg.apiKey) {
+      return res.status(400).json({ error: '未配置 AI API Key，请先填写并保存' })
+    }
+
+    let apiBase
+    try {
+      apiBase = await normalizeBaseURL(cfg.apiBase)
+    } catch (err) {
+      return res.status(400).json({ error: err.message })
+    }
+
+    const startedAt = Date.now()
+    let response
+    try {
+      response = await fetch(`${apiBase}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cfg.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: cfg.model,
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 1,
+          temperature: 0,
+        }),
+        signal: AbortSignal.timeout(20000),
+        redirect: 'manual',
+      })
+    } catch (err) {
+      return res.status(502).json({
+        error: `无法连接 AI 服务：${err.name === 'TimeoutError' ? '请求超时（20s）' : err.message}`,
+      })
+    }
+
+    const latency = Date.now() - startedAt
+
+    if (response.status >= 300 && response.status < 400) {
+      return res.status(502).json({ error: 'AI 服务返回了重定向，已拒绝（SSRF 防护）' })
+    }
+    if (!response.ok) {
+      const raw = await response.text().catch(() => '')
+      let detail = ''
+      try {
+        const data = JSON.parse(raw)
+        detail = data.error?.message || data.message || ''
+      } catch {
+        detail = raw.slice(0, 200)
+      }
+      return res.status(502).json({
+        error: `AI 服务返回 ${response.status}${detail ? `：${detail}` : ''}`,
+      })
+    }
+
+    await response.json().catch(() => null)
+
+    res.json({
+      ok: true,
+      provider: cfg.provider,
+      model: cfg.model,
+      latency,
+      message: `连接成功（${latency}ms）`,
+    })
+  } catch (err) {
+    console.error('[admin/ai-test]', err)
+    res.status(500).json({ error: '服务器内部错误' })
   }
 })
 

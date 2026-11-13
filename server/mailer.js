@@ -10,19 +10,19 @@ import { config } from './env.js'
 
 const isProduction = config.isProduction
 
-let transporter = null
+let smtpTransporter = null
 let cachedSettings = null
 
 /**
- * Load SMTP settings from the database.
- * Returns an object with smtp_* keys, or empty object if none found.
+ * Load mail settings from the database.
+ * Returns an object with smtp / resend keys, or empty object if none found.
  */
 async function loadDBSettings() {
   try {
     // Dynamic import to avoid circular dependency
     const { default: pool } = await import('./db.js')
     const [rows] = await pool.query(
-      "SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'smtp_%' OR setting_key IN ('site_name')"
+      "SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'smtp_%' OR setting_key LIKE 'resend_%' OR setting_key IN ('site_name', 'mail_provider')"
     )
     const settings = {}
     for (const r of rows) {
@@ -67,23 +67,37 @@ function resolveSecure(port, dbSecureRaw) {
  * Reset the cached transporter so it's re-created on next send.
  */
 export function resetTransporter() {
-  transporter = null
+  smtpTransporter = null
   cachedSettings = null
 }
 
 /**
- * Get (or create) the mail transporter.
- * Reads SMTP config from DB first, then env vars as fallback.
+ * Resolve the effective mail configuration (DB > env).
+ * provider: "smtp" | "resend"
  */
-export async function getTransporter() {
+export async function getMailConfig() {
   // Load DB settings (cached until reset)
   if (cachedSettings === null) {
     cachedSettings = await loadDBSettings()
   }
 
   const dbConfig = cachedSettings || {}
+  const siteName = dbConfig.site_name || config.branding.siteName
+  const provider = String(dbConfig.mail_provider || config.mail.provider || 'smtp').toLowerCase() === 'resend'
+    ? 'resend'
+    : 'smtp'
 
-  // Determine effective SMTP config: DB > env > null
+  if (provider === 'resend') {
+    return {
+      provider,
+      siteName,
+      apiKey: dbConfig.resend_api_key || config.mail.resendApiKey,
+      from: dbConfig.resend_from || config.mail.resendFrom ||
+        dbConfig.smtp_from || config.smtp.from || 'onboarding@resend.dev',
+    }
+  }
+
+  // SMTP: DB > env > null
   const host = dbConfig.smtp_host || config.smtp.host
   const port = parseInt(dbConfig.smtp_port || config.smtp.port, 10)
   const user = dbConfig.smtp_user || config.smtp.user
@@ -92,21 +106,48 @@ export async function getTransporter() {
   // Port-aware secure auto-detection; explicit user setting (DB or env) wins
   const secure = resolveSecure(port, dbConfig.smtp_secure)
 
-  const siteName = dbConfig.site_name || config.branding.siteName
+  return { provider, siteName, host, port, secure, user, pass, from }
+}
 
-  // Return cached transporter if config hasn't changed
-  if (transporter) return { transporter, from, siteName }
+/**
+ * Dev stub — logs the mail instead of sending it.
+ */
+function devStubSend(options) {
+  const to = String(options.to || '')
+  const subject = String(options.subject || '')
+  const html = String(options.html || '')
+  console.log('')
+  console.log('╔══════════════════════════════════════════════╗')
+  console.log('║  📧 DEV MAIL (not actually sent)            ║')
+  console.log('╠══════════════════════════════════════════════╣')
+  console.log(`║  To:      ${to.padEnd(34)}║`)
+  console.log(`║  Subject: ${subject.padEnd(34)}║`)
+  console.log('╠══════════════════════════════════════════════╣')
+  const codeMatch = html.match(/<(?:span|strong|b)[^>]*>(\d{6})<\/(?:span|strong|b)>/)
+  if (codeMatch) {
+    console.log(`║  Code:    ${codeMatch[1].padEnd(34)}║`)
+  }
+  console.log('╚══════════════════════════════════════════════╝')
+  console.log('')
+  return { messageId: `dev-${Date.now()}` }
+}
 
-  if (host) {
+/**
+ * Get (or create) the SMTP transporter.
+ */
+async function getSmtpTransporter(cfg) {
+  if (smtpTransporter) return smtpTransporter
+
+  if (cfg.host) {
     // 诊断日志：记录实际使用的连接参数
-    console.log(`[mailer] 创建 Transporter → ${host}:${port}  secure=${secure}`)
+    console.log(`[mailer] 创建 Transporter → ${cfg.host}:${cfg.port}  secure=${cfg.secure}`)
 
-    transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure,
+    smtpTransporter = nodemailer.createTransport({
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
       // 仅当 user 有值时传入 auth，避免空凭据认证报错
-      ...(user ? { auth: { user, pass } } : {}),
+      ...(cfg.user ? { auth: { user: cfg.user, pass: cfg.pass } } : {}),
       // TLS 兼容：容忍自签/内部 CA 证书，兼容国内云服务器
       tls: {
         rejectUnauthorized: false,
@@ -119,44 +160,103 @@ export async function getTransporter() {
       // 开发模式开启 Nodemailer 调试输出，方便排查
       debug: !isProduction,
     })
-  } else if (isProduction) {
+    return smtpTransporter
+  }
+
+  if (isProduction) {
     // Production MUST have SMTP configured — throw clear error instead of silently logging
     throw Object.assign(
-      new Error('邮件服务未配置：生产环境必须配置 SMTP（站点设置 → SMTP 或 .env 中设置 SMTP_HOST）。当前邮件未发送。'),
+      new Error('邮件服务未配置：生产环境必须配置 SMTP（站点设置 → 邮件服务 或 .env 中设置 SMTP_HOST）。当前邮件未发送。'),
       { code: 'ESMTP_NOT_CONFIGURED', status: 500 }
     )
-  } else {
-    // Dev stub — just logs to console
-    transporter = {
-      sendMail: async (options) => {
-        console.log('')
-        console.log('╔══════════════════════════════════════════════╗')
-        console.log('║  📧 DEV MAIL (not actually sent)            ║')
-        console.log('╠══════════════════════════════════════════════╣')
-        console.log(`║  To:      ${options.to.padEnd(34)}║`)
-        console.log(`║  Subject: ${options.subject.padEnd(34)}║`)
-        console.log('╠══════════════════════════════════════════════╣')
-        // Extract code from HTML
-        const codeMatch = options.html.match(/<(?:span|strong|b)[^>]*>(\d{6})<\/(?:span|strong|b)>/)
-        if (codeMatch) {
-          console.log(`║  Code:    ${codeMatch[1].padEnd(34)}║`)
-        }
-        console.log('╚══════════════════════════════════════════════╝')
-        console.log('')
-        return { messageId: `dev-${Date.now()}` }
-      },
-    }
   }
-  return { transporter, from, siteName }
+
+  // Dev stub — just logs to console
+  smtpTransporter = { sendMail: devStubSend }
+  return smtpTransporter
+}
+
+/**
+ * Send one email through the Resend HTTP API.
+ */
+async function sendViaResend(cfg, { to, subject, html, text }) {
+  let res
+  try {
+    res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      body: JSON.stringify({
+        from: cfg.from,
+        to: Array.isArray(to) ? to : [to],
+        subject,
+        html,
+        text,
+      }),
+      signal: AbortSignal.timeout(10000),
+    })
+  } catch (err) {
+    throw Object.assign(
+      new Error(`无法连接 Resend：${err.name === 'TimeoutError' ? '请求超时' : err.message}`),
+      { code: 'ERESEND_NETWORK', status: 502 },
+    )
+  }
+
+  if (!res.ok) {
+    const raw = await res.text().catch(() => '')
+    let detail = ''
+    try {
+      const data = JSON.parse(raw)
+      detail = data.message || data.error?.message || ''
+    } catch {
+      detail = raw.slice(0, 200)
+    }
+
+    const known = {
+      401: 'Resend API Key 无效或已被撤销',
+      403: 'Resend 发件域名未验证，请先在 Resend 控制台验证发件域名',
+      422: 'Resend 请求参数不合法，请检查发件人地址',
+      429: 'Resend 请求频率超限，请稍后再试',
+    }
+    const message = `${known[res.status] || `Resend 发送失败 (${res.status})`}${detail ? `：${detail}` : ''}`
+    throw Object.assign(new Error(message), { code: `ERESEND_${res.status}`, status: 502 })
+  }
+
+  return res.json()
+}
+
+/**
+ * Unified mail sender — dispatches to SMTP or Resend.
+ */
+export async function sendMail(options) {
+  const cfg = await getMailConfig()
+
+  if (cfg.provider === 'resend') {
+    if (!cfg.apiKey) {
+      if (isProduction) {
+        throw Object.assign(
+          new Error('邮件服务未配置：请在站点设置中填写 Resend API Key，或在 .env 中设置 RESEND_API_KEY。当前邮件未发送。'),
+          { code: 'ERESEND_NOT_CONFIGURED', status: 500 },
+        )
+      }
+      return devStubSend({ ...options, from: cfg.from })
+    }
+    return sendViaResend(cfg, options)
+  }
+
+  const transporter = await getSmtpTransporter(cfg)
+  return transporter.sendMail({ from: cfg.from, ...options })
 }
 
 /**
  * Send a verification code email.
  */
 export async function sendVerificationEmail(email, code, type = 'register') {
-  const { transporter: t, from, siteName } = await getTransporter()
-  const label = type === 'register' ? '注册' : type === 'reset' ? '密码重置' : 'SMTP 配置测试'
-  const action = type === 'register' ? '完成账户注册' : type === 'reset' ? '重置您的密码' : '验证 SMTP 邮件服务配置'
+  const { siteName } = await getMailConfig()
+  const label = type === 'register' ? '注册' : type === 'reset' ? '密码重置' : '邮件服务配置测试'
+  const action = type === 'register' ? '完成账户注册' : type === 'reset' ? '重置您的密码' : '验证邮件服务配置'
   const isTest = type === 'test'
 
   const codeBox = isTest
@@ -165,7 +265,7 @@ export async function sendVerificationEmail(email, code, type = 'register') {
               <td align="center" style="padding:24px 20px;background-color:rgba(34,197,94,0.08);border-radius:10px;border:1px solid rgba(34,197,94,0.2);">
                 <span style="font-size:40px;line-height:1;">✅</span>
                 <p style="margin:12px 0 0;font-size:16px;font-weight:700;color:#22C55E;">邮件服务配置成功！</p>
-                <p style="margin:8px 0 0;font-size:12px;color:#71717A;">如果您收到此邮件，说明 SMTP 配置正确，邮件发送功能正常工作。</p>
+                <p style="margin:8px 0 0;font-size:12px;color:#71717A;">如果您收到此邮件，说明邮件服务配置正确，发送功能正常工作。</p>
               </td>
             </tr>
           </table>`
@@ -180,7 +280,7 @@ export async function sendVerificationEmail(email, code, type = 'register') {
             </table>`
 
   const footerNote = isTest
-    ? '这是一封由管理员手动发送的 SMTP 配置测试邮件。'
+    ? '这是一封由管理员手动发送的邮件服务配置测试邮件。'
     : '验证码5分钟内有效。如非本人操作，请忽略此邮件。'
 
   const html = `<!DOCTYPE html>
@@ -232,8 +332,7 @@ export async function sendVerificationEmail(email, code, type = 'register') {
 
 —— ${siteName} · 安全认证系统`
 
-  return t.sendMail({
-    from,
+  return sendMail({
     to: email,
     subject: `【${siteName}】${label}验证码 — ${code}`,
     text,

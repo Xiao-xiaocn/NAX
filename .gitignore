@@ -6,18 +6,27 @@ dist/
 dist-ssr/
 *.local
 
+# 发布 / 部署产物
+release/
+_upload/
+*.zip
+
 # 环境变量
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
-# 编辑器
+# 编辑器 / IDE
 .vscode/
 .idea/
+.trae/
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
+
+# 临时文件 / 截图
+.screenshots/
 
 # 日志
 logs/
@@ -28,10 +37,6 @@ npm-debug.log*
 .cache/
 .parcel-cache/
 
-# Cloudflare
-cloudflare/.wrangler/
-
-# Claude 相关（你的需求）
-.claude/
-
-*.zip
+# 系统文件
+.DS_Store
+Thumbs.db

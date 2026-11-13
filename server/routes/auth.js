@@ -2,65 +2,105 @@ import { Router } from 'express'
 import crypto from 'crypto'
 import pool from '../db.js'
 import { sendVerificationEmail } from '../mailer.js'
+import { hashPassword, verifyPassword } from '../services/password.js'
+import { getClientIP } from '../utils/client-ip.js'
 import { signToken, verifyToken, revokeToken, requireAuth } from '../middleware/auth.js'
 
 const router = Router()
 
 // ── IP rate limiter (in-memory, per-minute window) ─
 // Shared across send-code, send-reset-code, and login.
-const ipRequestLog = new Map() // ip → [timestamp, ...]
+const ipRequestLog = new Map() // "bucket:ip" → [timestamp, ...]
 
-function isIpRateLimited(ip, max = 3, windowMs = 60_000) {
+function isIpRateLimited(bucket, ip, max = 3, windowMs = 60_000) {
   const now = Date.now()
-  let entries = ipRequestLog.get(ip)
+  const key = `${bucket}:${ip}`
+  let entries = ipRequestLog.get(key)
   if (!entries) {
     entries = []
-    ipRequestLog.set(ip, entries)
+    ipRequestLog.set(key, entries)
   }
   const cutoff = now - windowMs
   const recent = entries.filter(t => t > cutoff)
   if (recent.length >= max) return true
   recent.push(now)
-  ipRequestLog.set(ip, recent)
+  ipRequestLog.set(key, recent)
   return false
 }
 
 // ── Account-level login failure tracker (per-account, per-minute) ─
 const loginFailLog = new Map() // identifier → [timestamp, ...]
 
+function recentLoginFails(identifier, windowMs = 60_000) {
+  const cutoff = Date.now() - windowMs
+  return (loginFailLog.get(identifier) || []).filter(t => t > cutoff)
+}
+
 function isAccountLoginLimited(identifier, max = 5, windowMs = 60_000) {
-  const now = Date.now()
-  let entries = loginFailLog.get(identifier)
-  if (!entries) {
-    entries = []
-    loginFailLog.set(identifier, entries)
-  }
-  const cutoff = now - windowMs
-  const recent = entries.filter(t => t > cutoff)
-  if (recent.length >= max) return true
-  recent.push(now)
+  return recentLoginFails(identifier, windowMs).length >= max
+}
+
+function recordLoginFailure(identifier) {
+  const recent = recentLoginFails(identifier)
+  recent.push(Date.now())
   loginFailLog.set(identifier, recent)
-  return false
 }
 
 function clearLoginFails(identifier) {
   loginFailLog.delete(identifier)
 }
 
-// Cleanup stale IPs and login-fail entries every 5 min (keep memory small)
-setInterval(() => {
-  const cutoff = Date.now() - 120_000
-  for (const [ip, entries] of ipRequestLog) {
+// ── Verification code attempt limiter (per type + email, 10 min) ─
+const codeFailLog = new Map()
+
+function isCodeVerifyLimited(type, email, max = 5, windowMs = 10 * 60_000) {
+  const cutoff = Date.now() - windowMs
+  const key = `${type}:${email}`
+  const recent = (codeFailLog.get(key) || []).filter(t => t > cutoff)
+  codeFailLog.set(key, recent)
+  return recent.length >= max
+}
+
+function recordCodeFailure(type, email) {
+  const cutoff = Date.now() - 10 * 60_000
+  const key = `${type}:${email}`
+  const recent = (codeFailLog.get(key) || []).filter(t => t > cutoff)
+  recent.push(Date.now())
+  codeFailLog.set(key, recent)
+}
+
+function clearCodeFailures(type, email) {
+  codeFailLog.delete(`${type}:${email}`)
+}
+
+/** Constant-time comparison for numeric verification codes. */
+function safeCodeEqual(a, b) {
+  const bufA = Buffer.from(String(a ?? ''))
+  const bufB = Buffer.from(String(b ?? ''))
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)
+}
+
+function clearStaleRateLimits() {
+  const cutoff = Date.now() - 15 * 60_000
+  for (const [key, entries] of ipRequestLog) {
     const filtered = entries.filter(t => t > cutoff)
-    if (filtered.length === 0) ipRequestLog.delete(ip)
-    else ipRequestLog.set(ip, filtered)
+    if (filtered.length === 0) ipRequestLog.delete(key)
+    else ipRequestLog.set(key, filtered)
   }
   for (const [id, entries] of loginFailLog) {
     const filtered = entries.filter(t => t > cutoff)
     if (filtered.length === 0) loginFailLog.delete(id)
     else loginFailLog.set(id, filtered)
   }
-}, 300_000)
+  for (const [id, entries] of codeFailLog) {
+    const filtered = entries.filter(t => t > cutoff)
+    if (filtered.length === 0) codeFailLog.delete(id)
+    else codeFailLog.set(id, filtered)
+  }
+}
+
+// Cleanup stale rate-limit entries every 5 min (keep memory small)
+setInterval(clearStaleRateLimits, 300_000)
 
 // ── Helpers ───────────────────────────────────────
 
@@ -74,6 +114,7 @@ function smtpErrorMessage(err) {
   const fullMsg = (message + ' ' + response).toLowerCase()
 
   if (code === 'ESMTP_NOT_CONFIGURED') return err.message
+  if (code.startsWith('ERESEND_')) return err.message
 
   // ── DNS 解析失败 ──
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || /getaddrinfo|enotfound|dns.*fail/i.test(fullMsg)) {
@@ -123,20 +164,8 @@ function smtpErrorMessage(err) {
   return `${code}: ${response}`.trim().replace(/: $/, '') || '未知邮件发送错误'
 }
 
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex')
-  const hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex')
-  return `${salt}:${hash}`
-}
-
-function verifyPassword(password, stored) {
-  const [salt, hash] = stored.split(':')
-  const attempt = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex')
-  return attempt === hash
-}
-
 function generateCode() {
-  return crypto.randomInt(100000, 999999).toString()
+  return crypto.randomInt(100000, 1000000).toString()
 }
 
 /**
@@ -195,6 +224,11 @@ router.get('/init-status', async (_req, res) => {
 
 router.post('/register', async (req, res) => {
   try {
+    const clientIp = getClientIP(req) || 'unknown'
+    if (isIpRateLimited('register', clientIp, 10, 10 * 60_000)) {
+      return res.status(429).json({ error: '注册请求过于频繁，请稍后再试' })
+    }
+
     // Check if this is the first user (skip code verification for initial setup)
     const [userCount] = await pool.query('SELECT COUNT(*) AS total FROM users')
     const isFirstUser = userCount[0].total === 0
@@ -209,10 +243,11 @@ router.post('/register', async (req, res) => {
       }
     }
 
-    const { username, email, password, code } = req.body
+    const { username, email, password, code } = req.body || {}
 
     // Validate common fields
-    if (!username || !email || !password) {
+    if (typeof username !== 'string' || typeof email !== 'string' || typeof password !== 'string' ||
+        !username || !email || !password) {
       return res.status(400).json({ error: isFirstUser ? '用户名、邮箱和密码为必填项' : '所有字段都是必填的' })
     }
 
@@ -247,6 +282,10 @@ router.post('/register', async (req, res) => {
 
     // Verify code (skip for first user — initial setup)
     if (!isFirstUser) {
+      if (isCodeVerifyLimited('register', umail)) {
+        return res.status(429).json({ error: '验证码错误次数过多，请10分钟后再试' })
+      }
+
       const [codes] = await pool.query(
         `SELECT * FROM verification_codes
          WHERE email = ? AND type = 'register' AND used = 0 AND expires_at > NOW()
@@ -254,12 +293,14 @@ router.post('/register', async (req, res) => {
         [umail],
       )
 
-      if (codes.length === 0 || codes[0].code !== code) {
+      if (codes.length === 0 || !safeCodeEqual(codes[0].code, code)) {
+        recordCodeFailure('register', umail)
         return res.status(400).json({ error: '验证码错误或已过期' })
       }
 
       // Mark code as used
       await pool.query('UPDATE verification_codes SET used = 1 WHERE id = ?', [codes[0].id])
+      clearCodeFailures('register', umail)
     }
 
     // Check uniqueness
@@ -273,7 +314,7 @@ router.post('/register', async (req, res) => {
 
     // Create user (first user = super admin)
     // hide_nav_pref = 0: new users default to SHOWING default navigation
-    const passwordHash = hashPassword(password)
+    const passwordHash = await hashPassword(password)
     const [result] = await pool.query(
       `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin, hide_nav_pref) VALUES (?, ?, ?, ?, ?, 0)`,
       [uname, umail, passwordHash, isFirstUser ? 1 : 0, isFirstUser ? 1 : 0],
@@ -302,22 +343,24 @@ router.post('/register', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    const { identifier, password } = req.body
+    const { identifier, password } = req.body || {}
 
-    if (!identifier || !password) {
+    if (typeof identifier !== 'string' || typeof password !== 'string' ||
+        !identifier.trim() || !password) {
       return res.status(400).json({ error: '请输入用户名/邮箱和密码' })
     }
 
     // IP rate limit (10 req/min per IP, before any DB work)
-    const clientIp = req.ip || req.connection.remoteAddress
-    if (isIpRateLimited(clientIp, 10, 60_000)) {
+    const clientIp = getClientIP(req) || 'unknown'
+    if (isIpRateLimited('login', clientIp, 10, 60_000)) {
       return res.status(429).json({ error: '请求过于频繁，请稍后再试' })
     }
 
     const trimmed = identifier.trim()
+    const accountKey = trimmed.toLowerCase()
 
     // Account-level rate limit (5 failed attempts per account per minute)
-    if (isAccountLoginLimited(trimmed, 5, 60_000)) {
+    if (isAccountLoginLimited(accountKey, 5, 60_000)) {
       return res.status(429).json({ error: '登录尝试次数过多，请1分钟后再试' })
     }
 
@@ -327,16 +370,18 @@ router.post('/login', async (req, res) => {
     )
 
     if (users.length === 0) {
+      recordLoginFailure(accountKey)
       return res.status(401).json({ error: '用户名或密码错误' })
     }
 
     const user = users[0]
-    if (!verifyPassword(password, user.password_hash)) {
+    if (!(await verifyPassword(password, user.password_hash))) {
+      recordLoginFailure(accountKey)
       return res.status(401).json({ error: '用户名或密码错误' })
     }
 
     // Successful login — clear account failure log
-    clearLoginFails(trimmed)
+    clearLoginFails(accountKey)
 
     const isAdmin = !!user.is_admin
     const isSuperAdmin = !!user.is_super_admin
@@ -383,6 +428,7 @@ router.post('/login', async (req, res) => {
         hide_default_nav: hideDefaultNav, hide_nav_permission: hideNavPermission,
         can_customize: canCustomize,
         hover_enabled: hoverEnabled, hover_delay: hoverDelay,
+        can_use_ai: canUseAI,
       },
       token,
     })
@@ -404,16 +450,16 @@ router.post('/send-code', async (req, res) => {
       return res.status(403).json({ error: '注册功能已被管理员关闭' })
     }
 
-    const { email } = req.body
-    const umail = (email || '').trim().toLowerCase()
+    const { email } = req.body || {}
+    const umail = typeof email === 'string' ? email.trim().toLowerCase() : ''
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(umail)) {
       return res.status(400).json({ error: '邮箱格式不正确' })
     }
 
     // IP rate limit (3 req/min per IP, before any DB work)
-    const clientIp = req.ip || req.connection.remoteAddress
-    if (isIpRateLimited(clientIp)) {
+    const clientIp = getClientIP(req) || 'unknown'
+    if (isIpRateLimited('send-code', clientIp)) {
       return res.status(429).json({ error: '请求过于频繁，请稍后再试' })
     }
 
@@ -468,16 +514,16 @@ router.post('/send-code', async (req, res) => {
 
 router.post('/send-reset-code', async (req, res) => {
   try {
-    const { email } = req.body
-    const umail = (email || '').trim().toLowerCase()
+    const { email } = req.body || {}
+    const umail = typeof email === 'string' ? email.trim().toLowerCase() : ''
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(umail)) {
       return res.status(400).json({ error: '邮箱格式不正确' })
     }
 
     // IP rate limit (3 req/min per IP, before any DB work)
-    const clientIp = req.ip || req.connection.remoteAddress
-    if (isIpRateLimited(clientIp)) {
+    const clientIp = getClientIP(req) || 'unknown'
+    if (isIpRateLimited('reset-code', clientIp)) {
       return res.status(429).json({ error: '请求过于频繁，请稍后再试' })
     }
 
@@ -493,10 +539,10 @@ router.post('/send-reset-code', async (req, res) => {
       return res.json({ message: '验证码已发送', cooldown: 60 })
     }
 
-    // Check if email is registered
+    // Check if email is registered (do not reveal existence to prevent enumeration)
     const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [umail])
     if (existing.length === 0) {
-      return res.status(400).json({ error: '该邮箱未注册' })
+      return res.json({ message: '如果该邮箱已注册，验证码将发送至邮箱', cooldown: 60 })
     }
 
     const code = generateCode()
@@ -527,11 +573,26 @@ router.post('/send-reset-code', async (req, res) => {
 
 router.post('/reset-password', async (req, res) => {
   try {
-    const { email, password, code } = req.body
-    const umail = (email || '').trim().toLowerCase()
+    const clientIp = getClientIP(req) || 'unknown'
+    if (isIpRateLimited('reset-password', clientIp, 10, 10 * 60_000)) {
+      return res.status(429).json({ error: '请求过于频繁，请稍后再试' })
+    }
 
-    if (!password || password.length < 6 || password.length > 64) {
+    const { email, password, code } = req.body || {}
+    const umail = typeof email === 'string' ? email.trim().toLowerCase() : ''
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(umail)) {
+      return res.status(400).json({ error: '邮箱格式不正确' })
+    }
+    if (typeof password !== 'string' || !password || password.length < 6 || password.length > 64) {
       return res.status(400).json({ error: '密码长度需在6-64位之间' })
+    }
+    if (!code) {
+      return res.status(400).json({ error: '请输入验证码' })
+    }
+
+    if (isCodeVerifyLimited('reset', umail)) {
+      return res.status(429).json({ error: '验证码错误次数过多，请10分钟后再试' })
     }
 
     // Verify code
@@ -542,15 +603,17 @@ router.post('/reset-password', async (req, res) => {
       [umail],
     )
 
-    if (codes.length === 0 || codes[0].code !== code) {
+    if (codes.length === 0 || !safeCodeEqual(codes[0].code, code)) {
+      recordCodeFailure('reset', umail)
       return res.status(400).json({ error: '验证码错误或已过期' })
     }
 
     // Mark code as used
     await pool.query('UPDATE verification_codes SET used = 1 WHERE id = ?', [codes[0].id])
+    clearCodeFailures('reset', umail)
 
     // Update password
-    const passwordHash = hashPassword(password)
+    const passwordHash = await hashPassword(password)
     await pool.query('UPDATE users SET password_hash = ? WHERE email = ?', [passwordHash, umail])
 
     res.json({ message: '密码重置成功，请重新登录' })

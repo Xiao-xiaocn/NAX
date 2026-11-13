@@ -10,18 +10,31 @@ import adminRoutes from './routes/admin.js'
 import navDataRoutes from './routes/nav-data.js'
 import faviconRoutes from './routes/favicon.js'
 import aiRoutes from './routes/ai.js'
+import { backfillCountries } from './services/geoip.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const app = express()
 const PORT = config.port
 
 // Trust reverse proxy (nginx/1Panel/frp) so req.ip reads X-Forwarded-For
-// Set TRUST_PROXY=0 or false in .env to disable
+// Default: trust loopback only (same-host nginx). Set TRUST_PROXY=1 for a
+// Docker/proxy hop, 2 for two hops, or 0/false when directly exposed.
 if (config.trustProxy !== undefined) {
   app.set('trust proxy', config.trustProxy)
 } else {
-  app.set('trust proxy', true) // default: trust first proxy
+  app.set('trust proxy', 'loopback')
 }
+
+app.disable('x-powered-by')
+
+// ── Basic security headers ────────────────────────
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  next()
+})
 
 // ── Middleware ────────────────────────────────────
 
@@ -61,6 +74,15 @@ function isLocalhostOrigin(origin) {
   }
 }
 
+/** 同源请求始终放行（Origin 与当前 Host 一致） */
+function isSameOrigin(origin, req) {
+  try {
+    return new URL(origin).host === req.headers.host
+  } catch {
+    return false
+  }
+}
+
 app.use((req, res, next) => {
   if (!MUTATION_METHODS.has(req.method)) return next()
 
@@ -68,8 +90,8 @@ app.use((req, res, next) => {
   // 没有 Origin 头的请求（同源、非浏览器客户端如 curl）→ 放行
   if (!origin) return next()
 
-  // 本地地址始终放行（localhost/127.0.0.1/局域网，CSRF 无法从本机发起）
-  if (isLocalhostOrigin(origin)) return next()
+  // 本地地址、同源请求始终放行
+  if (isLocalhostOrigin(origin) || isSameOrigin(origin, req)) return next()
 
   // 检查 Origin 是否在白名单中
   const allowed = corsOrigins.some(o => {
@@ -185,4 +207,27 @@ app.listen(PORT, HOST, () => {
     console.warn('  ╚══════════════════════════════════════════╝')
     console.log('')
   }
+
+  // ── Automatic IP geolocation backfill ──
+  // Resolves unresolved click IPs; manual admin action is no longer needed.
+  let backfillRunning = false
+  async function runBackfill() {
+    if (backfillRunning) return
+    backfillRunning = true
+    try {
+      const result = await backfillCountries(30)
+      if (result.resolved > 0) {
+        console.log(`[geoip] 自动补全 ${result.resolved}/${result.total} 个IP归属地`)
+      }
+    } catch (err) {
+      console.error('[geoip] 自动补全失败:', err.message)
+    } finally {
+      backfillRunning = false
+    }
+  }
+
+  const initialBackfill = setTimeout(runBackfill, 15_000)
+  initialBackfill.unref?.()
+  const geoInterval = setInterval(runBackfill, 10 * 60_000)
+  geoInterval.unref?.()
 })

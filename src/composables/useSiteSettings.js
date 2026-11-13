@@ -15,9 +15,12 @@ const siteName = ref(getCached('nax-site-name', ENV_SITE_NAME))
 const siteTagline = ref(getCached('nax-site-tagline', ENV_SITE_TAGLINE))
 const siteIcon = ref('')
 const defaultTheme = ref('apple')
+const defaultLightTheme = ref('apple')
+const defaultDarkTheme = ref('midnight')
 const searchEnabled = ref(true)
 const registrationEnabled = ref(true)
 const userCustomizationEnabled = ref(true)
+const userHideDefaultNavEnabled = ref(true)
 const leaderboardVisibility = ref('public')
 const loaded = ref(false)
 
@@ -33,9 +36,12 @@ async function fetchSiteSettings() {
     siteTagline.value = data.site_tagline || ENV_SITE_TAGLINE
     siteIcon.value = data.site_icon || ''
     defaultTheme.value = data.default_theme || 'apple'
+    defaultLightTheme.value = data.default_light_theme || 'apple'
+    defaultDarkTheme.value = data.default_dark_theme || 'midnight'
     searchEnabled.value = data.search_enabled !== false
     registrationEnabled.value = data.registration_enabled !== false
     userCustomizationEnabled.value = data.user_customization_enabled !== false
+    userHideDefaultNavEnabled.value = data.user_hide_default_nav_enabled !== false
     leaderboardVisibility.value = data.leaderboard_visibility || 'public'
     loaded.value = true
     // Cache for next page load (prevents flash)
@@ -84,9 +90,12 @@ export function useSiteSettings() {
     siteTagline,
     siteIcon,
     defaultTheme,
+    defaultLightTheme,
+    defaultDarkTheme,
     searchEnabled,
     registrationEnabled,
     userCustomizationEnabled,
+    userHideDefaultNavEnabled,
     leaderboardVisibility,
     loaded,
     fetchSiteSettings,

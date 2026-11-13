@@ -4,6 +4,7 @@ import {
   X, Settings, User, Palette, LogIn, LogOut, UserPlus,
   Search, Check, EyeOff, Eye,
   MousePointerClick, Clock, LayoutGrid,
+  Monitor, Sun, Moon,
 } from '@lucide/vue'
 import CustomSelect from './CustomSelect.vue'
 import { useSidebar } from '../composables/useSidebar'
@@ -16,14 +17,23 @@ const isLoggedIn = computed(() => auth.isLoggedIn.value)
 const siteSettings = inject('siteSettings', null)
 const registrationEnabled = computed(() => siteSettings?.registrationEnabled?.value !== false)
 const userCustomizationEnabled = computed(() => siteSettings?.userCustomizationEnabled?.value !== false)
-const { currentTheme, setTheme, themes } = inject('theme')
+const {
+  currentTheme, themes, themeMode, setThemeMode,
+  lightTheme, darkTheme, setLightTheme, setDarkTheme,
+} = inject('theme')
 const { searchEngine, searchEngines, setSearchEngine } = inject('search')
 const { customizationEnabled, fetchNavData } = useNavData()
 const { gridColsMobile, gridColsDesktop, setGridColsMobile, setGridColsDesktop } = useGridColumns()
 
 const searchEnabled = computed(() => siteSettings?.searchEnabled?.value !== false)
 
-const themeOptions = computed(() => themes.map(t => ({ value: t.id, label: t.label })))
+const lightThemes = computed(() => themes.filter(t => t.mode === 'light'))
+const darkThemes = computed(() => themes.filter(t => t.mode === 'dark'))
+const modeOptions = [
+  { value: 'system', label: '跟随系统', icon: Monitor },
+  { value: 'light', label: '浅色', icon: Sun },
+  { value: 'dark', label: '深色', icon: Moon },
+]
 const searchEngineOptions = computed(() => searchEngines.map(e => ({ value: e.id, label: e.label })))
 
 const savingPrefs = ref(false)
@@ -37,10 +47,11 @@ const canUserCustomize = computed(() => {
 })
 
 // Can user toggle hide-default-nav in preferences?
-// Gated by hide_nav_permission (admin-granted). The toggle STATE is
-// hideDefaultNav (effective preference). They are independent columns now.
+// Gated by the global site switch AND the admin-granted hide_nav_permission.
+// The toggle STATE is hideDefaultNav (effective preference).
+const userHideDefaultNavEnabled = computed(() => siteSettings?.userHideDefaultNavEnabled?.value !== false)
 const canToggleHideDefault = computed(() => {
-  return auth.hideNavPermission.value === true
+  return auth.hideNavPermission.value === true && userHideDefaultNavEnabled.value
 })
 
 // Escape key to close
@@ -491,14 +502,101 @@ function handleLoginClick(tab) {
               </h4>
             </div>
 
-            <!-- Theme dropdown -->
-            <CustomSelect
-              :model-value="currentTheme"
-              :options="themeOptions"
-              placeholder="选择主题"
-              :teleport="false"
-              @change="setTheme"
-            />
+            <!-- Theme mode: follow system / light / dark -->
+            <div
+              class="grid grid-cols-3 gap-1 p-1 rounded-xl"
+              :style="{ backgroundColor: 'var(--bg-badge)' }"
+              role="radiogroup"
+              aria-label="主题模式"
+            >
+              <button
+                v-for="m in modeOptions"
+                :key="m.value"
+                @click="setThemeMode(m.value)"
+                class="flex items-center justify-center gap-1.5 px-2 py-2 text-[11px] font-bold rounded-lg cursor-pointer select-none transition-all duration-200"
+                :style="themeMode === m.value
+                  ? { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', boxShadow: 'var(--shadow-card)' }
+                  : { color: 'var(--text-muted)' }"
+                :aria-pressed="themeMode === m.value"
+              >
+                <component :is="m.icon" :size="12" :stroke-width="1.8" />
+                {{ m.label }}
+              </button>
+            </div>
+
+            <!-- Light theme preference -->
+            <div class="space-y-2">
+              <p class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">浅色主题</p>
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  v-for="t in lightThemes"
+                  :key="t.id"
+                  @click="setLightTheme(t.id)"
+                  class="relative flex flex-col gap-1.5 p-2.5 rounded-xl border text-left cursor-pointer transition-all duration-200"
+                  :style="{
+                    backgroundColor: lightTheme === t.id ? 'var(--accent-soft)' : 'var(--bg-input)',
+                    borderColor: lightTheme === t.id ? 'var(--accent)' : 'var(--border-card)',
+                  }"
+                  :aria-pressed="lightTheme === t.id"
+                >
+                  <div class="flex items-center gap-1">
+                    <span
+                      v-for="(c, i) in [t.preview.bg, t.preview.card, t.preview.accent]"
+                      :key="i"
+                      class="w-2.5 h-2.5 rounded-full border"
+                      :style="{ backgroundColor: c, borderColor: 'var(--border-card)' }"
+                    ></span>
+                  </div>
+                  <span
+                    class="text-[11px] font-bold leading-tight"
+                    :style="{ color: lightTheme === t.id ? 'var(--accent)' : 'var(--text-primary)' }"
+                  >{{ t.label }}</span>
+                  <span
+                    v-if="currentTheme === t.id"
+                    class="absolute top-2 right-2 w-1.5 h-1.5 rounded-full"
+                    :style="{ backgroundColor: 'var(--accent)' }"
+                    title="使用中"
+                  ></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Dark theme preference -->
+            <div class="space-y-2">
+              <p class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">深色主题</p>
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  v-for="t in darkThemes"
+                  :key="t.id"
+                  @click="setDarkTheme(t.id)"
+                  class="relative flex flex-col gap-1.5 p-2.5 rounded-xl border text-left cursor-pointer transition-all duration-200"
+                  :style="{
+                    backgroundColor: darkTheme === t.id ? 'var(--accent-soft)' : 'var(--bg-input)',
+                    borderColor: darkTheme === t.id ? 'var(--accent)' : 'var(--border-card)',
+                  }"
+                  :aria-pressed="darkTheme === t.id"
+                >
+                  <div class="flex items-center gap-1">
+                    <span
+                      v-for="(c, i) in [t.preview.bg, t.preview.card, t.preview.accent]"
+                      :key="i"
+                      class="w-2.5 h-2.5 rounded-full border"
+                      :style="{ backgroundColor: c, borderColor: 'var(--border-card)' }"
+                    ></span>
+                  </div>
+                  <span
+                    class="text-[11px] font-bold leading-tight"
+                    :style="{ color: darkTheme === t.id ? 'var(--accent)' : 'var(--text-primary)' }"
+                  >{{ t.label }}</span>
+                  <span
+                    v-if="currentTheme === t.id"
+                    class="absolute top-2 right-2 w-1.5 h-1.5 rounded-full"
+                    :style="{ backgroundColor: 'var(--accent)' }"
+                    title="使用中"
+                  ></span>
+                </button>
+              </div>
+            </div>
           </section>
 
           <!-- ═══ Search Engine Section ═══ -->
