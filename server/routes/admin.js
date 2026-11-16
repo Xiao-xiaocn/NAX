@@ -493,8 +493,6 @@ router.get('/clicks/by-user/:userId', async (req, res) => {
 // Sensitive keys that should never be returned in full to any admin
 const SENSITIVE_KEYS = new Set([
   'ai_api_key',
-  'smtp_host',
-  'smtp_user',
   'smtp_pass',
   'resend_api_key',
 ])

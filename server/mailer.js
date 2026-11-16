@@ -255,67 +255,111 @@ export async function sendMail(options) {
  */
 export async function sendVerificationEmail(email, code, type = 'register') {
   const { siteName } = await getMailConfig()
-  const label = type === 'register' ? '注册' : type === 'reset' ? '密码重置' : '邮件服务配置测试'
-  const action = type === 'register' ? '完成账户注册' : type === 'reset' ? '重置您的密码' : '验证邮件服务配置'
   const isTest = type === 'test'
+  const isReset = type === 'reset'
+
+  const kicker = isTest
+    ? 'SYSTEM · MAIL TEST'
+    : isReset ? 'PASSWORD · RESET' : 'ACCOUNT · VERIFY EMAIL'
+  const headline = isTest ? '邮件通道已就绪' : isReset ? '重置你的密码' : '验证你的邮箱'
+  const actionText = isTest ? '验证邮件服务配置' : isReset ? '重置账户密码' : '完成账户注册'
+  const purpose = isTest ? '服务测试' : isReset ? '密码重置' : '注册验证'
+  const accent = isTest ? '#22C55E' : '#0071E3'
+  const brandMark = (siteName.trim()[0] || 'N').toUpperCase()
+
+  const desc = isTest
+    ? '如果你收到这封邮件，说明站点的邮件服务配置正确，验证码邮件可以正常送达。'
+    : `你正在${actionText}。请将下方验证码输入到页面中，验证码 5 分钟内有效。`
+
+  const preheader = isTest
+    ? '邮件服务配置测试成功，发送链路工作正常。'
+    : `你的${purpose}验证码是 ${code}，5 分钟内有效。`
 
   const codeBox = isTest
-    ? `<table width="100%" cellpadding="0" cellspacing="0">
-            <tr>
-              <td align="center" style="padding:24px 20px;background-color:rgba(34,197,94,0.08);border-radius:10px;border:1px solid rgba(34,197,94,0.2);">
-                <span style="font-size:40px;line-height:1;">✅</span>
-                <p style="margin:12px 0 0;font-size:16px;font-weight:700;color:#22C55E;">邮件服务配置成功！</p>
-                <p style="margin:8px 0 0;font-size:12px;color:#71717A;">如果您收到此邮件，说明邮件服务配置正确，发送功能正常工作。</p>
-              </td>
-            </tr>
-          </table>`
-    : `<table width="100%" cellpadding="0" cellspacing="0">
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F2FBF5" style="margin-top:26px;background-color:#F2FBF5;border:1px solid #CDEBD7;border-radius:12px;mso-table-lspace:0pt;mso-table-rspace:0pt;">
               <tr>
-                <td align="center" style="padding:20px;background-color:#0F0F12;border-radius:10px;border:1px solid #27272A;">
-                  <span style="font-size:32px;font-weight:800;color:#22C55E;letter-spacing:0.2em;font-family:'SF Mono',Consolas,monospace;">
-                    ${code}
-                  </span>
+                <td align="center" style="padding:24px 18px;">
+                  <p style="margin:0 0 8px;font-family:'SF Mono',SFMono-Regular,Consolas,monospace;font-size:9px;letter-spacing:3px;color:#3F8F5B;">STATUS · OK</p>
+                  <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',Arial,sans-serif;font-size:19px;font-weight:700;color:#1F6B3D;">邮件服务配置成功</p>
+                  <p style="margin:10px 0 0;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',Arial,sans-serif;font-size:12px;line-height:1.7;color:#5B7F68;">发送链路已就绪，验证码邮件可以正常送达。</p>
                 </td>
               </tr>
             </table>`
+    : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#111113" style="margin-top:26px;background-color:#111113;border-radius:12px;mso-table-lspace:0pt;mso-table-rspace:0pt;">
+              <tr>
+                <td align="center" style="padding:20px 16px 22px;">
+                  <p style="margin:0 0 12px;font-family:'SF Mono',SFMono-Regular,Consolas,monospace;font-size:9px;letter-spacing:3px;color:#8E8E93;">ONE-TIME CODE · 5 MIN</p>
+                  <p class="code" style="margin:0;font-family:'SF Mono',SFMono-Regular,Consolas,'Liberation Mono',Menlo,monospace;font-size:34px;font-weight:700;line-height:1.1;letter-spacing:12px;padding-left:12px;color:#FFFFFF;">${code}</p>
+                </td>
+              </tr>
+            </table>
+            <p style="margin:16px 0 0;text-align:center;font-family:'SF Mono',SFMono-Regular,Consolas,monospace;font-size:10px;letter-spacing:1.5px;color:#A1A1A6;">VALID FOR 05:00 · SINGLE USE</p>`
 
   const footerNote = isTest
-    ? '这是一封由管理员手动发送的邮件服务配置测试邮件。'
-    : '验证码5分钟内有效。如非本人操作，请忽略此邮件。'
+    ? '这是一封由管理员手动触发的测试邮件。'
+    : '如非本人操作，请忽略此邮件，你的账户不会被更改。'
 
   const html = `<!DOCTYPE html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"></head>
-<body style="margin:0;padding:0;background-color:#0F0F12;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background-color:#0F0F12;padding:40px 0;">
+<html lang="zh-CN" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light only">
+<title>${siteName}</title>
+<style>
+  @media only screen and (max-width:600px){
+    .wrap{padding:24px 12px !important}
+    .card{width:100% !important;max-width:100% !important}
+    .pad{padding-left:22px !important;padding-right:22px !important}
+    .headline{font-size:23px !important}
+    .code{font-size:27px !important;letter-spacing:8px !important;padding-left:8px !important}
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background-color:#F3F3F6;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F3F3F6;opacity:0;">${preheader}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F3F6" style="background-color:#F3F3F6;mso-table-lspace:0pt;mso-table-rspace:0pt;">
   <tr>
-    <td align="center">
-      <table width="480" cellpadding="0" cellspacing="0" style="background-color:#1A1A1F;border-radius:16px;border:1px solid #27272A;overflow:hidden;">
-        <!-- Header -->
+    <td class="wrap" align="center" style="padding:48px 16px;">
+      <table role="presentation" class="card" width="520" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="width:520px;max-width:520px;background-color:#FFFFFF;border:1px solid #E7E7EC;border-radius:16px;mso-table-lspace:0pt;mso-table-rspace:0pt;">
         <tr>
-          <td style="padding:32px 40px 24px;text-align:center;">
-            <h1 style="margin:0;font-size:24px;font-weight:800;color:#F5F5F5;letter-spacing:0.05em;">⚡ ${siteName}</h1>
+          <td height="4" bgcolor="${accent}" style="height:4px;background-color:${accent};font-size:0;line-height:0;">&nbsp;</td>
+        </tr>
+        <tr>
+          <td class="pad" style="padding:26px 32px 22px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="mso-table-lspace:0pt;mso-table-rspace:0pt;">
+              <tr>
+                <td align="left" valign="middle">
+                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="mso-table-lspace:0pt;mso-table-rspace:0pt;">
+                    <tr>
+                      <td width="30" height="30" align="center" valign="middle" bgcolor="#111113" style="width:30px;height:30px;background-color:#111113;border-radius:8px;font-family:'SF Mono',SFMono-Regular,Consolas,monospace;font-size:15px;font-weight:700;color:#FFFFFF;line-height:30px;">${brandMark}</td>
+                      <td style="padding-left:10px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',Arial,sans-serif;font-size:14px;font-weight:700;color:#111113;letter-spacing:0.5px;">${siteName}</td>
+                    </tr>
+                  </table>
+                </td>
+                <td align="right" valign="middle" style="font-family:'SF Mono',SFMono-Regular,Consolas,monospace;font-size:9px;letter-spacing:2px;color:#A1A1A6;">SECURE MAIL</td>
+              </tr>
+            </table>
           </td>
         </tr>
-        <!-- Body -->
         <tr>
-          <td style="padding:0 40px 32px;">
-            <p style="margin:0 0 16px;font-size:16px;font-weight:600;color:#E5E5E5;">${label}${isTest ? '' : '验证码'}</p>
-            <p style="margin:0 0 24px;font-size:14px;color:#A1A1AA;line-height:1.6;">
-              您正在${action}。${isTest ? '' : '请输入以下6位验证码完成验证：'}
-            </p>
+          <td class="pad" style="padding:0 32px 30px;">
+            <p style="margin:0 0 10px;font-family:'SF Mono',SFMono-Regular,Consolas,monospace;font-size:10px;letter-spacing:2.5px;color:${accent};">${kicker}</p>
+            <h1 class="headline" style="margin:0 0 12px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',Arial,sans-serif;font-size:26px;line-height:1.35;font-weight:700;color:#111113;letter-spacing:-0.2px;">${headline}</h1>
+            <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',Arial,sans-serif;font-size:14px;line-height:1.8;color:#515154;">${desc}</p>
             ${codeBox}
-            <p style="margin:24px 0 0;font-size:12px;color:#71717A;line-height:1.5;">
-              ${footerNote}
-            </p>
+            <p style="margin:26px 0 0;padding-top:18px;border-top:1px solid #EFEFF3;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',Arial,sans-serif;font-size:12px;line-height:1.8;color:#86868B;">${footerNote}</p>
           </td>
         </tr>
-        <!-- Footer -->
         <tr>
-          <td style="padding:20px 40px;background-color:#0F0F12;border-top:1px solid #27272A;">
-            <p style="margin:0;font-size:11px;color:#52525B;text-align:center;">
-              ${siteName} · 安全认证系统
-            </p>
+          <td class="pad" bgcolor="#FAFAFC" style="padding:18px 32px;background-color:#FAFAFC;border-top:1px solid #ECECF0;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="mso-table-lspace:0pt;mso-table-rspace:0pt;">
+              <tr>
+                <td align="left" style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',Arial,sans-serif;font-size:12px;color:#86868B;">${siteName} · 安全认证</td>
+                <td align="right" style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',Arial,sans-serif;font-size:11px;color:#A1A1A6;">系统自动发送 · 请勿回复</td>
+              </tr>
+            </table>
           </td>
         </tr>
       </table>
@@ -325,16 +369,24 @@ export async function sendVerificationEmail(email, code, type = 'register') {
 </body>
 </html>`
 
-  const text = `【${siteName}】${label}验证码：${code}
+  const text = isTest
+    ? `【${siteName}】邮件服务配置成功
 
-您正在${action}。验证码5分钟内有效。
+如果你收到这封邮件，说明站点的邮件服务配置正确，发送链路工作正常。
+
+—— ${siteName} · 安全认证`
+    : `【${siteName}】${purpose}验证码：${code}
+
+你正在${actionText}。验证码 5 分钟内有效。
 如非本人操作，请忽略此邮件。
 
-—— ${siteName} · 安全认证系统`
+—— ${siteName} · 安全认证`
 
   return sendMail({
     to: email,
-    subject: `【${siteName}】${label}验证码 — ${code}`,
+    subject: isTest
+      ? `【${siteName}】邮件服务配置测试成功`
+      : `【${siteName}】${purpose}验证码 ${code}`,
     text,
     html,
   })

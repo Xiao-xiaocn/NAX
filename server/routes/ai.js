@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { requireAuth } from '../middleware/auth.js'
 import { loadAIConfig, normalizeBaseURL } from '../services/ai.js'
+import pool from '../db.js'
 
 const router = Router()
 
