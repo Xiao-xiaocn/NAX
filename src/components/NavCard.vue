@@ -2,7 +2,7 @@
 import { computed, inject, ref, onUnmounted } from 'vue'
 import {
   ArrowUpRight, MousePointerClick, Pencil, Trash2,
-  User, Calendar, Tag, Globe, Lock, Shield, AlertTriangle, Ban,
+  User, Calendar, Tag, Globe, Lock, Users, Shield, AlertTriangle, Ban,
   Copy, Flag, X, Check, Info,
 } from '@lucide/vue'
 import IconRenderer from './admin/IconRenderer.vue'
@@ -56,6 +56,13 @@ const safeUrl = computed(() => {
 const clickCount = computed(() => {
   if (!clicks) return props.link.clicks || ''
   return clicks.getFormattedClicks(props.link.id)
+})
+
+const visibilityMeta = computed(() => {
+  const v = Number(props.link.is_public) || 0
+  if (v === 1) return { icon: Globe, label: '所有人可见' }
+  if (v === 2) return { icon: Users, label: '登录可见' }
+  return { icon: Lock, label: '仅自己可见' }
 })
 
 function handleClick() {
@@ -775,13 +782,13 @@ onUnmounted(() => {
           <!-- Visibility -->
           <div class="flex items-center gap-1.5">
             <component
-              :is="link.is_public ? Globe : Lock"
+              :is="visibilityMeta.icon"
               :size="11"
               :stroke-width="1.5"
               :color="'var(--text-muted)'"
             />
             <span class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
-              {{ link.is_public ? '公开链接' : '私密链接' }}
+              {{ visibilityMeta.label }}
             </span>
           </div>
 

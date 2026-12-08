@@ -129,6 +129,13 @@ function statusBadge(status) {
   return map[status] || { label: status, icon: Shield, color: 'var(--text-muted)', bg: 'var(--bg-badge)' }
 }
 
+function visibilityBadge(value) {
+  const v = Number(value) || 0
+  if (v === 1) return { label: '所有人', color: '#22C55E', bg: 'rgba(34,197,94,0.12)' }
+  if (v === 2) return { label: '登录可见', color: '#6B9FFF', bg: 'rgba(107,159,255,0.12)' }
+  return { label: '仅自己', color: 'var(--text-muted)', bg: 'var(--bg-badge)' }
+}
+
 const statusTabs = [
   { key: 'all', label: '全部', icon: null },
   { key: 'pending', label: '待审核', icon: Shield },
@@ -209,6 +216,7 @@ onMounted(fetchReviewCategories)
             <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">创建者</th>
             <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">链接数</th>
             <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">状态</th>
+            <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">可见范围</th>
             <th class="px-4 py-3 font-bold uppercase tracking-wider hidden md:table-cell" :style="{ color: 'var(--text-muted)' }">创建时间</th>
             <th class="px-4 py-3 font-bold uppercase tracking-wider text-right" :style="{ color: 'var(--text-muted)' }">操作</th>
           </tr>
@@ -267,6 +275,19 @@ onMounted(fetchReviewCategories)
               >
                 <component :is="statusBadge(cat.review_status).icon" :size="10" :stroke-width="2" />
                 {{ statusBadge(cat.review_status).label }}
+              </span>
+            </td>
+
+            <!-- Visibility -->
+            <td class="px-4 py-3">
+              <span
+                class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold"
+                :style="{
+                  backgroundColor: visibilityBadge(cat.is_public).bg,
+                  color: visibilityBadge(cat.is_public).color,
+                }"
+              >
+                {{ visibilityBadge(cat.is_public).label }}
               </span>
             </td>
 

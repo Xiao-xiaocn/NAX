@@ -394,7 +394,7 @@ function openClickDetail(link) {
                   v-if="cat.is_public && cat.user_id && cat.review_status === 'approved'"
                   class="text-[9px] font-semibold px-1 py-0.5 rounded shrink-0"
                   :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }"
-                >公开</span>
+                >{{ Number(cat.is_public) === 2 ? '登录可见' : '公开' }}</span>
                 <span
                   v-if="cat.user_id && cat.review_status && cat.review_status !== 'approved'"
                   class="text-[9px] font-semibold px-1 py-0.5 rounded shrink-0"

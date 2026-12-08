@@ -252,7 +252,7 @@ const addLinkCategory = ref(null)
             v-if="group.is_public && group.user_id && group.review_status === 'approved'"
             class="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0"
             :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }"
-          >公开</span>
+          >{{ Number(group.is_public) === 2 ? '登录可见' : '公开' }}</span>
           <span
             v-if="group.user_id && isCategoryOwner(group) && group.review_status && group.review_status !== 'approved'"
             class="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0"

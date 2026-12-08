@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, watch, inject } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, inject } from 'vue'
 import {
   Loader2, CheckCircle2, AlertCircle, LogIn, UserPlus,
   Mail, X, KeyRound, Eye, EyeOff, User, ArrowLeft,
@@ -305,14 +305,28 @@ function switchTab(tab) {
   activeTab.value = tab
 }
 
+function focusActiveInput() {
+  nextTick(() => {
+    if (!auth.showModal.value || showLegalView.value || isSuccess.value) return
+    const targetId = activeTab.value === 'login'
+      ? 'login-id'
+      : activeTab.value === 'register'
+        ? 'reg-username'
+        : forgotStep.value === 1 ? 'forgot-email' : 'forgot-code'
+    const el = document.getElementById(targetId)
+    if (el && !el.disabled) el.focus()
+  })
+}
+
 // Sync activeTab with loginTab when modal opens
-watch(() => auth.showModal.value, async (val) => {
+watch(() => auth.showModal.value, (val) => {
   if (val) {
     activeTab.value = auth.loginTab.value
     // If registration is disabled and user was on register tab, switch to login
     if (!registrationEnabled.value && activeTab.value === 'register') {
       activeTab.value = 'login'
     }
+    focusActiveInput()
   }
 })
 
@@ -321,6 +335,13 @@ watch(activeTab, () => {
   formState.value = 'idle'
   errorMsg.value = ''
   successMsg.value = ''
+  focusActiveInput()
+})
+
+watch(forgotStep, () => focusActiveInput())
+
+watch(showLegalView, (val) => {
+  if (!val) focusActiveInput()
 })
 
 // Keyboard: Escape to close or go back from legal

@@ -10,6 +10,8 @@ import adminRoutes from './routes/admin.js'
 import navDataRoutes from './routes/nav-data.js'
 import faviconRoutes from './routes/favicon.js'
 import aiRoutes from './routes/ai.js'
+import backupRoutes from './routes/backup.js'
+import { requireSuperAdmin } from './middleware/auth.js'
 import { backfillCountries } from './services/geoip.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -57,6 +59,8 @@ app.use(cors({
   credentials: true,
 }))
 
+// 全站恢复需要更大的请求体；先鉴权再解析，其他接口维持默认 100kb 上限
+app.use('/api/admin/backup/restore', requireSuperAdmin, express.json({ limit: '25mb' }))
 app.use(express.json())
 
 // ── CSRF 纵深防护：校验状态变更请求的 Origin 头 ──
@@ -122,6 +126,7 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes)
 app.use('/api/clicks', clickRoutes)
+app.use('/api/admin/backup', backupRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/nav', navDataRoutes)
 app.use('/api/favicon', faviconRoutes)

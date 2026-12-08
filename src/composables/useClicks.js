@@ -28,7 +28,12 @@ export function useClicks() {
     if (loading.value) return
     loading.value = true
     try {
-      const res = await fetch(`${API_BASE}/stats`)
+      const headers = {}
+      try {
+        const s = JSON.parse(localStorage.getItem('nax-session') || 'null')
+        if (s?.token) headers.Authorization = `Bearer ${s.token}`
+      } catch {}
+      const res = await fetch(`${API_BASE}/stats`, { headers })
       if (!res.ok) throw new Error(`获取统计数据失败 (${res.status})`)
       let data = null
       try {

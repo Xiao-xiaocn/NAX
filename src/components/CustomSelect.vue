@@ -48,7 +48,16 @@
             @click="select(opt.value)"
             @mouseenter="activeIdx = idx"
           >
-            {{ opt.label }}
+            <span class="custom-select-option-label">{{ opt.label }}</span>
+            <svg
+              v-if="opt.value === modelValue"
+              class="custom-select-check"
+              width="12" height="12" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" stroke-width="3"
+              stroke-linecap="round" stroke-linejoin="round"
+            >
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
           </div>
           <div v-if="options.length === 0" class="custom-select-empty">
             无可用选项
@@ -99,21 +108,26 @@ function updatePosition() {
   const gap = 4
 
   if (props.teleport) {
-    // Teleport mode: fixed to viewport, fit within available space
+    // Teleport mode: fixed to viewport, flip up when space below is limited
     const rect = selectRef.value.getBoundingClientRect()
     const vw = window.innerWidth
     const vh = window.innerHeight
     const spaceBelow = vh - rect.bottom - gap
-    const maxHeight = 240
+    const spaceAbove = rect.top - gap
+    const openUp = spaceBelow < 180 && spaceAbove > spaceBelow
+    const available = openUp ? spaceAbove : spaceBelow
 
     dropdownStyle.value = {
       position: 'fixed',
-      top: (rect.bottom + gap) + 'px',
       left: rect.left + 'px',
       minWidth: rect.width + 'px',
       maxWidth: Math.min(360, vw - 16) + 'px',
-      maxHeight: Math.min(maxHeight, Math.max(spaceBelow, 80)) + 'px',
+      maxHeight: Math.min(240, Math.max(available, 80)) + 'px',
       zIndex: 9999,
+      transformOrigin: openUp ? 'bottom left' : 'top left',
+      ...(openUp
+        ? { bottom: (vh - rect.top + gap) + 'px' }
+        : { top: (rect.bottom + gap) + 'px' }),
     }
   } else {
     // In-place mode: absolute within wrapper, parent scroll handles overflow
@@ -347,6 +361,10 @@ onUnmounted(() => {
 }
 
 .custom-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   padding: 0.5rem 0.75rem;
   border-radius: 6px;
   font-size: 0.75rem;
@@ -355,8 +373,18 @@ onUnmounted(() => {
   cursor: pointer;
   transition: background-color 120ms;
   white-space: nowrap;
+}
+
+.custom-select-option-label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.custom-select-check {
+  flex-shrink: 0;
+  color: var(--accent);
 }
 
 .custom-select-option--active,

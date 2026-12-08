@@ -30,20 +30,50 @@ setInterval(() => {
   }
 }, 300_000)
 
-// ── Link existence cache (60s) ────────────────────
+// ── Link visibility cache (60s) ───────────────────
 
-const linkExistsCache = new Map()
+const linkCache = new Map()
 
-async function linkExists(linkId) {
+async function getCachedLink(linkId) {
   const now = Date.now()
-  const cached = linkExistsCache.get(linkId)
-  if (cached && cached.expiresAt > now) return cached.exists
+  const cached = linkCache.get(linkId)
+  if (cached && cached.expiresAt > now) return cached.link
 
-  const [rows] = await pool.query('SELECT id FROM nav_links WHERE id = ? LIMIT 1', [linkId])
-  const exists = rows.length > 0
-  if (linkExistsCache.size >= 2000) linkExistsCache.clear()
-  linkExistsCache.set(linkId, { exists, expiresAt: now + 60_000 })
-  return exists
+  const [rows] = await pool.query(
+    'SELECT id, user_id, is_public, review_status FROM nav_links WHERE id = ? LIMIT 1',
+    [linkId],
+  )
+  const link = rows[0] || null
+  if (linkCache.size >= 2000) linkCache.clear()
+  linkCache.set(linkId, { link, expiresAt: now + 60_000 })
+  return link
+}
+
+// Only re-check the DB when the token claims admin, so demoted admins lose access
+async function tokenAdminStillValid(user) {
+  if (!user?.is_admin) return false
+  try {
+    const [rows] = await pool.query(
+      'SELECT is_admin, is_super_admin FROM users WHERE id = ?',
+      [user.id],
+    )
+    return rows.length > 0 && !!(rows[0].is_admin || rows[0].is_super_admin)
+  } catch {
+    return false
+  }
+}
+
+function canAccessLink(link, user, isAdmin) {
+  if (!link) return false
+  if (isAdmin) return true
+  const visibility = Number(link.is_public) || 0
+  if (user) {
+    const isOwn = link.user_id !== null && link.user_id !== undefined &&
+      String(link.user_id) === String(user.id)
+    if (isOwn) return link.review_status !== 'banned'
+    return visibility > 0 && link.review_status === 'approved'
+  }
+  return visibility === 1 && link.review_status === 'approved'
 }
 
 // ── POST /api/clicks ──────────────────────────────
@@ -67,7 +97,12 @@ router.post('/', optionalAuth, async (req, res) => {
       return res.status(429).json({ error: '点击过于频繁，请稍后再试' })
     }
 
-    if (!(await linkExists(linkId))) {
+    const link = await getCachedLink(linkId)
+    if (!link) {
+      return res.status(404).json({ error: '链接不存在' })
+    }
+    const isAdmin = await tokenAdminStillValid(req.user)
+    if (!canAccessLink(link, req.user, isAdmin)) {
       return res.status(404).json({ error: '链接不存在' })
     }
 
@@ -91,13 +126,28 @@ router.post('/', optionalAuth, async (req, res) => {
 // ── GET /api/clicks/stats ─────────────────────────
 // Returns click counts grouped by link_id.
 
-router.get('/stats', async (req, res) => {
+router.get('/stats', optionalAuth, async (req, res) => {
   try {
+    const isAdmin = await tokenAdminStillValid(req.user)
+    let linkFilter
+    const params = []
+    if (isAdmin) {
+      linkFilter = '1=1'
+    } else if (req.user) {
+      linkFilter = "((l.user_id = ? AND l.review_status <> 'banned') OR (l.is_public > 0 AND l.review_status = 'approved'))"
+      params.push(req.user.id)
+    } else {
+      linkFilter = "l.is_public = 1 AND l.review_status = 'approved'"
+    }
+
     const [rows] = await pool.query(
-      `SELECT link_id, COUNT(*) AS count
-       FROM clicks
-       GROUP BY link_id
+      `SELECT c.link_id, COUNT(*) AS count
+       FROM clicks c
+       JOIN nav_links l ON l.id = c.link_id
+       WHERE ${linkFilter}
+       GROUP BY c.link_id
        ORDER BY count DESC`,
+      params,
     )
 
     // Build a map of link_id → count

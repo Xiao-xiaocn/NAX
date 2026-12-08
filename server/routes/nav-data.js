@@ -43,15 +43,39 @@ async function checkCustomization(req, res, next) {
   }
 }
 
-// ── Helper: revert category to private if no public links remain ──
+// ── Visibility: 0=private, 2=login-only, 1=public (anonymous visible) ──
+function normalizeVisibility(value) {
+  if (value === 2 || value === '2' || value === 'members' || value === 'login') return 2
+  if (value === 1 || value === true || value === '1' || value === 'public') return 1
+  return 0
+}
+
+function visibilityRank(value) {
+  const v = Number(value) || 0
+  if (v === 1) return 2
+  if (v === 2) return 1
+  return 0
+}
+
+async function ensureCategoryVisibility(categoryId, visibility, reviewStatus) {
+  const [cats] = await pool.query('SELECT is_public FROM categories WHERE id = ?', [categoryId])
+  if (cats.length === 0) return
+  if (visibilityRank(cats[0].is_public) >= visibilityRank(visibility)) return
+  await pool.query(
+    'UPDATE categories SET is_public = ?, review_status = ?, review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?',
+    [visibility, reviewStatus, categoryId],
+  )
+}
+
+// ── Helper: revert category to private if no shared links remain ──
 async function revertCategoryIfNoPublicLinks(categoryId) {
   const [publicLinks] = await pool.query(
-    'SELECT COUNT(*) as cnt FROM nav_links WHERE category_id = ? AND is_public = 1',
+    'SELECT COUNT(*) as cnt FROM nav_links WHERE category_id = ? AND is_public > 0',
     [categoryId]
   )
   if (publicLinks[0].cnt === 0) {
     await pool.query(
-      "UPDATE categories SET is_public = 0, review_status = 'approved', review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public = 1",
+      "UPDATE categories SET is_public = 0, review_status = 'approved', review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public > 0",
       [categoryId]
     )
   }
@@ -79,22 +103,30 @@ router.get('/data', optionalAuth, async (req, res) => {
       }
     } catch { /* ignore — keep defaults */ }
 
-    // Fetch user preferences (hide_default_nav permission + hide_nav_pref toggle, can_customize) for authenticated users
-    if (req.user && !req.user.is_admin) {
+    // Re-validate role and preferences from the database — JWT claims may be stale
+    // (e.g. a demoted admin's old token must not keep the admin view).
+    if (req.user) {
       try {
-        const [prefs] = await pool.query(
-          'SELECT hide_default_nav, hide_nav_pref, can_customize FROM users WHERE id = ?',
+        const [dbUsers] = await pool.query(
+          'SELECT is_admin, is_super_admin, hide_default_nav, hide_nav_pref, can_customize FROM users WHERE id = ?',
           [req.user.id],
         )
-        if (prefs.length > 0) {
+        if (dbUsers.length === 0) {
+          req.user = null
+        } else {
+          const dbUser = dbUsers[0]
+          req.user.is_admin = !!(dbUser.is_admin || dbUser.is_super_admin)
+          req.user.is_super_admin = !!dbUser.is_super_admin
           // hide_default_nav = PERMISSION (tristate: null/0/1), hide_nav_pref = user PREFERENCE
-          const hideRaw = prefs[0].hide_default_nav  // null | 0 | 1
+          const hideRaw = dbUser.hide_default_nav
           const perm = hideRaw === 1 || (hideRaw !== 0 && hideDefaultNavEnabled)
-          const pref = prefs[0].hide_nav_pref
-          req.user.hide_default_nav = pref !== null ? !!pref : perm  // effective
-          req.user.can_customize = prefs[0].can_customize // null | 0 | 1
+          const pref = dbUser.hide_nav_pref
+          req.user.hide_default_nav = pref !== null ? !!pref : perm
+          req.user.can_customize = dbUser.can_customize
         }
-      } catch { /* ignore — non-critical */ }
+      } catch {
+        req.user = null
+      }
     }
 
     let catWhere, linkWhere, catParams, linkParams
@@ -115,14 +147,14 @@ router.get('/data', optionalAuth, async (req, res) => {
 
       if (hideDefault) {
         // Only the user's own items — hide system defaults (except public system categories containing user's links)
-        catWhere = '(user_id = ? OR (user_id IS NULL AND is_public = 1))'
+        catWhere = '(user_id = ? OR (user_id IS NULL AND is_public > 0))'
         linkWhere = 'l.user_id = ?'
         catParams = [req.user.id]
         linkParams = [req.user.id]
       } else {
-        // System defaults (public only) + own items + other users' APPROVED public items
-        catWhere = "((user_id IS NULL AND is_public = 1) OR user_id = ? OR (is_public = 1 AND user_id IS NOT NULL AND review_status = 'approved'))"
-        linkWhere = '((l.user_id IS NULL AND l.is_public = 1) OR l.user_id = ? OR (l.is_public = 1 AND l.user_id IS NOT NULL))'
+        // System defaults (shared) + own items + other users' APPROVED shared items
+        catWhere = "((user_id IS NULL AND is_public > 0) OR user_id = ? OR (is_public > 0 AND user_id IS NOT NULL AND review_status = 'approved'))"
+        linkWhere = '((l.user_id IS NULL AND l.is_public > 0) OR l.user_id = ? OR (l.is_public > 0 AND l.user_id IS NOT NULL))'
         catParams = [req.user.id]
         linkParams = [req.user.id]
       }
@@ -265,7 +297,8 @@ router.post('/seed', requireAdmin, async (_req, res) => {
 
 router.post('/categories', requireAdmin, async (req, res) => {
   try {
-    const { id, label, icon = 'Hash', is_public = 0 } = req.body
+    const { id, label, icon = 'Hash' } = req.body
+    const visibility = normalizeVisibility(req.body.is_public)
     if (!id || !label) {
       return res.status(400).json({ error: 'id 和 label 为必填字段' })
     }
@@ -279,7 +312,7 @@ router.post('/categories', requireAdmin, async (req, res) => {
 
     await pool.query(
       "INSERT INTO categories (id, label, icon, sort_order, is_public, review_status) VALUES (?, ?, ?, ?, ?, 'approved')",
-      [id, label, icon, sortOrder, is_public ? 1 : 0],
+      [id, label, icon, sortOrder, visibility],
     )
 
     const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [id])
@@ -320,7 +353,7 @@ router.put('/categories/:id', requireAdmin, async (req, res) => {
     const params = []
     if (label !== undefined) { updates.push('label = ?'); params.push(label) }
     if (icon !== undefined) { updates.push('icon = ?'); params.push(icon) }
-    if (is_public !== undefined) { updates.push('is_public = ?'); params.push(is_public ? 1 : 0) }
+    if (is_public !== undefined) { updates.push('is_public = ?'); params.push(normalizeVisibility(is_public)) }
     if (updates.length === 0) {
       return res.status(400).json({ error: '无更新字段' })
     }
@@ -382,7 +415,8 @@ router.delete('/categories/:id', requireAdmin, async (req, res) => {
 
 router.post('/links', requireAdmin, async (req, res) => {
   try {
-    const { id, title, description = '', url, icon = 'Circle', tags = [], category_id, is_public = 0 } = req.body
+    const { id, title, description = '', url, icon = 'Circle', tags = [], category_id } = req.body
+    const visibility = normalizeVisibility(req.body.is_public)
 
     if (!id || !title || !url || !category_id) {
       return res.status(400).json({ error: 'id, title, url, category_id 为必填字段' })
@@ -410,7 +444,7 @@ router.post('/links', requireAdmin, async (req, res) => {
     await pool.query(
       `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, is_public, review_status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved')`,
-      [id, title, description, url, icon, JSON.stringify(tags), category_id, sortOrder, is_public ? 1 : 0],
+      [id, title, description, url, icon, JSON.stringify(tags), category_id, sortOrder, visibility],
     )
     const [rows] = await pool.query(
       `SELECT l.*, COALESCE(c.click_count, 0) AS click_count
@@ -472,7 +506,7 @@ router.put('/links/:id', requireAdmin, async (req, res) => {
     }
     if (icon !== undefined) { updates.push('icon = ?'); params.push(icon) }
     if (tags !== undefined) { updates.push('tags = ?'); params.push(JSON.stringify(tags)) }
-    if (is_public !== undefined) { updates.push('is_public = ?'); params.push(is_public ? 1 : 0) }
+    if (is_public !== undefined) { updates.push('is_public = ?'); params.push(normalizeVisibility(is_public)) }
     if (category_id !== undefined) {
       // Verify new category
       const [cat] = await pool.query('SELECT id FROM categories WHERE id = ?', [category_id])
@@ -543,7 +577,8 @@ router.delete('/links/:id', requireAdmin, async (req, res) => {
 
 router.post('/my/categories', requireAuth, checkCustomization, async (req, res) => {
   try {
-    const { id, label, icon = 'Hash', is_public = 0 } = req.body
+    const { id, label, icon = 'Hash' } = req.body
+    const visibility = normalizeVisibility(req.body.is_public)
     if (!id || !label) {
       return res.status(400).json({ error: 'id 和 label 为必填字段' })
     }
@@ -569,13 +604,12 @@ router.post('/my/categories', requireAuth, checkCustomization, async (req, res) 
     const [maxRow] = await pool.query('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_sort FROM categories')
     const sortOrder = maxRow[0]?.next_sort || 0
 
-    // Public user categories go to pending review; super admin bypasses review
-    const isPublicCat = is_public ? 1 : 0
-    const catReviewStatus = isSuperAdmin ? 'approved' : (isPublicCat ? 'pending' : 'approved')
+    // Shared user categories go to pending review; super admin bypasses review
+    const catReviewStatus = isSuperAdmin ? 'approved' : (visibility > 0 ? 'pending' : 'approved')
 
     await pool.query(
       'INSERT INTO categories (id, label, icon, sort_order, user_id, is_public, review_status) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [actualId, label, icon, sortOrder, actualUserId, isPublicCat, catReviewStatus],
+      [actualId, label, icon, sortOrder, actualUserId, visibility, catReviewStatus],
     )
 
     const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [actualId])
@@ -629,19 +663,19 @@ router.put('/my/categories/:id', requireAuth, checkCustomization, async (req, re
     }
 
     const currentStatus = own[0].review_status
-    const wasPublic = own[0].is_public === 1
 
     const updates = []
     const params = []
     if (label !== undefined) { updates.push('label = ?'); params.push(label) }
     if (icon !== undefined) { updates.push('icon = ?'); params.push(icon) }
     if (is_public !== undefined) {
+      const visibility = normalizeVisibility(is_public)
       updates.push('is_public = ?')
-      params.push(is_public ? 1 : 0)
+      params.push(visibility)
       // Super admin & system categories skip review (auto-approved)
       const skipReview = req.user.is_super_admin || own[0].user_id === null
-      if (is_public && !skipReview) {
-        // Making public → enter review queue (or re-enter if rejected)
+      if (visibility > 0 && !skipReview) {
+        // Publishing (login-only or public) → enter review queue (or re-enter if rejected)
         updates.push("review_status = 'pending'", 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
       } else {
         // Private, super admin, or system → auto-approved
@@ -727,7 +761,8 @@ router.delete('/my/categories/:id', requireAuth, checkCustomization, async (req,
 
 router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
   try {
-    const { id, title, description = '', url, icon = 'Circle', tags = [], category_id, is_public = 0 } = req.body
+    const { id, title, description = '', url, icon = 'Circle', tags = [], category_id } = req.body
+    const visibility = normalizeVisibility(req.body.is_public)
     if (!id || !title || !url || !category_id) {
       return res.status(400).json({ error: 'id, title, url, category_id 为必填字段' })
     }
@@ -739,12 +774,11 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
     }
 
     // Super admin creations are system defaults (user_id = NULL, pre-approved), no limits
-    // Private links (is_public=0) are auto-approved; only public links go to review
+    // Private links (visibility 0) are auto-approved; shared links go to review
     // Non-super-admin IDs are auto-prefixed with u{userId}_ to avoid cross-user conflicts
     const isSuperAdmin = !!req.user.is_super_admin
     const actualUserId = isSuperAdmin ? null : req.user.id
-    const isPublic = is_public ? 1 : 0
-    const reviewStatus = isSuperAdmin ? 'approved' : (isPublic ? 'pending' : 'approved')
+    const reviewStatus = isSuperAdmin ? 'approved' : (visibility > 0 ? 'pending' : 'approved')
     const actualId = isSuperAdmin ? id : `u${req.user.id}_${id}`
 
     if (!isSuperAdmin) {
@@ -794,16 +828,13 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
     await pool.query(
       `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, user_id, is_public, review_status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [actualId, title, description, url, icon, JSON.stringify(tags), actualCategoryId, sortOrder, actualUserId, is_public ? 1 : 0, reviewStatus],
+      [actualId, title, description, url, icon, JSON.stringify(tags), actualCategoryId, sortOrder, actualUserId, visibility, reviewStatus],
     )
 
-    // If link is public, ensure category becomes public (skip review for super admin)
-    if (isPublic) {
+    // If link is shared, ensure category is at least as visible (skip review for super admin)
+    if (visibility > 0) {
       const catStatus = isSuperAdmin ? 'approved' : 'pending'
-      await pool.query(
-        `UPDATE categories SET is_public = 1, review_status = ?, review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public = 0`,
-        [catStatus, actualCategoryId]
-      )
+      await ensureCategoryVisibility(actualCategoryId, visibility, catStatus)
     }
 
     const [rows] = await pool.query(
@@ -880,7 +911,7 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
     }
 
     const currentStatus = own[0].review_status
-    const oldIsPublic = !!own[0].is_public
+    const oldVisibility = normalizeVisibility(own[0].is_public)
     const oldCategoryId = own[0].category_id
     const updates = []
     const params = []
@@ -895,12 +926,13 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
     if (icon !== undefined) { updates.push('icon = ?'); params.push(icon) }
     if (tags !== undefined) { updates.push('tags = ?'); params.push(JSON.stringify(tags)) }
     if (is_public !== undefined) {
+      const visibility = normalizeVisibility(is_public)
       updates.push('is_public = ?')
-      params.push(is_public ? 1 : 0)
+      params.push(visibility)
       // Super admin & system links skip review (auto-approved)
       const skipReview = req.user.is_super_admin || own[0].user_id === null
-      if (is_public && !skipReview) {
-        // Changing to public → re-enter review queue, clear previous review data
+      if (visibility > 0 && !skipReview) {
+        // Publishing (login-only or public) → re-enter review queue, clear previous review data
         updates.push('review_status = ?', 'review_reason = NULL', 'reviewed_by = NULL', 'reviewed_at = NULL')
         params.push('pending')
       } else {
@@ -961,29 +993,26 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
       return res.status(404).json({ error: '链接不存在或无权操作' })
     }
 
-    // ── Auto-public / auto-revert category based on link changes ──
-    // Re-fetch current state after update to determine final is_public + category_id
+    // ── Auto-share / auto-revert category based on link changes ──
+    // Re-fetch current state after update to determine final visibility + category_id
     const [currentLink] = await pool.query('SELECT is_public, category_id FROM nav_links WHERE id = ?', [id])
-    const finalIsPublic = currentLink.length > 0 ? !!currentLink[0].is_public : false
+    const finalVisibility = currentLink.length > 0 ? normalizeVisibility(currentLink[0].is_public) : 0
     const finalCategoryId = currentLink.length > 0 ? currentLink[0].category_id : null
 
     if (finalCategoryId) {
       // Category changed? → old category lost a link, new category gained one
       const categoryChanged = oldCategoryId !== finalCategoryId
 
-      // 1) Old category: revert to private if no public links remain
-      if (oldIsPublic && (!finalIsPublic || categoryChanged)) {
+      // 1) Old category: revert to private if no shared links remain
+      if (oldVisibility > 0 && (finalVisibility === 0 || categoryChanged)) {
         await revertCategoryIfNoPublicLinks(oldCategoryId)
       }
 
-      // 2) New category: auto-public if link became public or moved here as public
+      // 2) New category: raise visibility if link requires it
       // Super admin & system links skip review
-      if (finalIsPublic && (!oldIsPublic || categoryChanged)) {
+      if (finalVisibility > 0) {
         const catStatus = (req.user.is_super_admin || own[0].user_id === null) ? 'approved' : 'pending'
-        await pool.query(
-          `UPDATE categories SET is_public = 1, review_status = ?, review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ? AND is_public = 0`,
-          [catStatus, finalCategoryId]
-        )
+        await ensureCategoryVisibility(finalCategoryId, finalVisibility, catStatus)
       }
     }
 

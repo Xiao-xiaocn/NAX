@@ -6,12 +6,16 @@ import {
   Trash2, Shield, ShieldCheck, Crown, BarChart3, Calendar,
   Search, Loader2, AlertTriangle, Layout,
   Save, EyeOff, Globe2, Lock, Settings, Bot, Check,
+  SlidersHorizontal, Palette,
   Mail, Server, UserPlus, UserX, UserCog, Send,
+  GripVertical, ChevronUp, ChevronDown, RotateCcw,
 } from '@lucide/vue'
 import NavEditorTab from '../components/admin/NavEditorTab.vue'
 import LinkReviewTab from '../components/admin/LinkReviewTab.vue'
 import CategoryReviewTab from '../components/admin/CategoryReviewTab.vue'
 import AISettingsTab from '../components/admin/AISettingsTab.vue'
+import FullBackupRestore from '../components/admin/FullBackupRestore.vue'
+import SettingsSegmented from '../components/admin/SettingsSegmented.vue'
 import { useTheme } from '../composables/useTheme'
 
 const router = useRouter()
@@ -120,19 +124,54 @@ const defaultLightTheme = ref('apple')
 const defaultDarkTheme = ref('midnight')
 const faviconPriority = ref(['google', 'direct', 'favicon-im'])
 
-function setFaviconPriority(sourceId) {
-  const current = [...faviconPriority.value]
-  const existingIdx = current.indexOf(sourceId)
-  if (existingIdx === 0) return // Already first — cycle to bottom
-  if (existingIdx > 0) {
-    // Move to top
-    current.splice(existingIdx, 1)
-  }
-  current.unshift(sourceId)
-  faviconPriority.value = current
+const faviconDragIndex = ref(-1)
+
+function moveFavicon(index, delta) {
+  const target = index + delta
+  if (target < 0 || target >= faviconPriority.value.length) return
+  const next = [...faviconPriority.value]
+  ;[next[index], next[target]] = [next[target], next[index]]
+  faviconPriority.value = next
+}
+
+function dropFavicon(targetIndex) {
+  const from = faviconDragIndex.value
+  faviconDragIndex.value = -1
+  if (from < 0 || from === targetIndex) return
+  const next = [...faviconPriority.value]
+  const [moved] = next.splice(from, 1)
+  next.splice(targetIndex, 0, moved)
+  faviconPriority.value = next
+}
+
+function resetFaviconPriority() {
+  faviconPriority.value = ['google', 'direct', 'favicon-im']
 }
 
 const faviconSourceLabels = { google: 'Google API', direct: '源站 Direct', 'favicon-im': 'Favicon.im' }
+const faviconSourceHints = {
+  google: '响应最快，但国内网络可能无法访问',
+  direct: '直接从目标站点抓取，结果最准确',
+  'favicon-im': '第三方公共服务，国内访问稳定',
+}
+
+const leaderboardVisibilityOptions = [
+  { value: 'public', label: '所有人', icon: Globe2 },
+  { value: 'admin', label: '仅管理员', icon: Lock },
+  { value: 'off', label: '关闭', icon: EyeOff },
+]
+const registrationOptions = [
+  { value: true, label: '开启', icon: UserPlus },
+  { value: false, label: '关闭', icon: UserX },
+]
+const allowOptions = [
+  { value: true, label: '允许', icon: Check },
+  { value: false, label: '禁止', icon: EyeOff },
+]
+const searchOptions = [
+  { value: true, label: '第三方搜索', icon: Search },
+  { value: false, label: '仅本地', icon: EyeOff },
+]
 const smtpHost = ref('')
 const smtpPort = ref('')
 const smtpSecure = ref(true)
@@ -1185,213 +1224,246 @@ onMounted(() => {
 
       <!-- ═══════════ SETTINGS TAB ═══════════ -->
       <template v-if="isSuperAdmin && activeTab === 'settings'">
-      <section class="space-y-5">
-        <div class="flex items-center gap-2">
-          <Settings :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-            站点设置
-          </h2>
-        </div>
-
-        <!-- Leaderboard -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🏆 点击排行版</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制首页是否展示前8名点击排行版，及其可见范围</p>
-          <div class="flex items-center gap-3 flex-wrap">
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="leaderboardVisibility" value="public" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Globe2 :size="13" :stroke-width="1.5" /> 所有人可见</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="leaderboardVisibility" value="admin" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Lock :size="13" :stroke-width="1.5" /> 仅管理员可见</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="leaderboardVisibility" value="off" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 关闭</span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Registration Toggle -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">👤 用户注册</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">开启或关闭新用户注册功能。关闭后登录页面将隐藏注册入口。</p>
-          <div class="flex items-center gap-3 flex-wrap">
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="registrationEnabled" :value="true" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserPlus :size="13" :stroke-width="1.5" /> 开启注册</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="registrationEnabled" :value="false" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserX :size="13" :stroke-width="1.5" /> 关闭注册</span>
-            </label>
-          </div>
-          <div class="pt-3 border-t" :style="{ borderColor: 'var(--border-card)' }">
-            <label class="text-[10px] font-bold uppercase tracking-wider block mb-1.5" :style="{ color: 'var(--text-muted)' }">允许的邮箱后缀（逗号分割，留空不限制）</label>
-            <input
-              v-model="allowedEmailDomains"
-              type="text"
-              placeholder="例如：gmail.com, qq.com, 163.com"
-              class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
-              :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }"
-            />
-            <p class="text-[10px] mt-1" :style="{ color: 'var(--text-muted)' }">
-              仅当注册开关开启时生效。设置后只有匹配后缀的邮箱才能注册，留空则不限制。
-            </p>
-          </div>
-        </div>
-
-        <!-- User Customization: CRUD -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">✏️ 允许用户自定义分类与链接</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制普通用户是否可以在主页添加、编辑、删除自己的导航分类和链接。可在用户管理中为特定用户单独覆盖。</p>
-          <div class="flex items-center gap-3 flex-wrap">
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="userCustomizationEnabled" :value="true" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><UserCog :size="13" :stroke-width="1.5" /> 允许</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="userCustomizationEnabled" :value="false" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 禁止</span>
-            </label>
-          </div>
-        </div>
-
-        <!-- User Customization: Hide Default Nav -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🙈 允许隐藏默认导航</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">控制普通用户是否可以在偏好设置中隐藏系统默认导航链接。可在用户管理中为特定用户单独覆盖。</p>
-          <div class="flex items-center gap-3 flex-wrap">
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="userHideDefaultNavEnabled" :value="true" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Globe2 :size="13" :stroke-width="1.5" /> 允许</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="userHideDefaultNavEnabled" :value="false" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 禁止</span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Search Toggle -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🔍 搜索功能</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">开启：搜索框输入后回车跳转第三方搜索引擎。关闭：仅本地导航过滤，不跳转外部搜索。</p>
-          <div class="flex items-center gap-3 flex-wrap">
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="searchEnabled" :value="true" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><Search :size="13" :stroke-width="1.5" /> 开启第三方搜索</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input v-model="searchEnabled" :value="false" type="radio" class="radio-accent" />
-              <span class="flex items-center gap-1.5 text-xs font-semibold" :style="{ color: 'var(--text-primary)' }"><EyeOff :size="13" :stroke-width="1.5" /> 仅本地过滤</span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Site Branding -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🏷️ 站点品牌</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">自定义站点名称、标签和图标，将显示在浏览器标签页、邮件模板等位置。</p>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="space-y-1.5">
-              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">站点名称</label>
-              <input v-model="siteName" type="text" :placeholder="ENV_SITE_NAME"
-                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
-                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
-              <p v-if="!siteName" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">留空使用 .env 默认值：{{ ENV_SITE_NAME }}</p>
+      <section class="space-y-5 max-w-4xl mx-auto">
+        <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <Settings :size="15" :stroke-width="1.5" :color="'var(--accent)'" />
+              <h2 class="text-base font-black tracking-tight" :style="{ color: 'var(--text-primary)' }">站点设置</h2>
             </div>
-            <div class="space-y-1.5">
-              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">标签 (Tagline)</label>
-              <input v-model="siteTagline" type="text" :placeholder="ENV_SITE_TAGLINE"
-                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
-                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
-              <p v-if="!siteTagline" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">留空使用 .env 默认值：{{ ENV_SITE_TAGLINE }}</p>
-            </div>
-            <div class="space-y-1.5 sm:col-span-2">
-              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">站点图标 (Favicon URL)</label>
-              <input v-model="siteIcon" type="text" placeholder="https://example.com/favicon.ico"
-                class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
-                :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
-            </div>
+            <p class="text-[11px] mt-1" :style="{ color: 'var(--text-muted)' }">管理站点功能、外观、邮件服务与数据备份</p>
           </div>
-        </div>
-
-        <!-- Favicon Priority -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🖼️ 图标解析顺序</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">设置获取网站图标的优先级顺序。Google API 最快但可能被墙；Direct 从源站获取最准确；Favicon.im 国内可用。</p>
-          <div class="flex items-center gap-2 flex-wrap">
-            <template v-for="(src, idx) in faviconPriority" :key="idx">
-              <span class="text-[10px] font-bold tracking-wider px-2 py-1 rounded border select-none"
-                :style="{
-                  backgroundColor: idx === 0 ? 'var(--accent-soft)' : 'var(--bg-secondary)',
-                  color: idx === 0 ? 'var(--accent)' : 'var(--text-secondary)',
-                  borderColor: idx === 0 ? 'var(--accent)' : 'var(--border-card)',
-                }">
-                {{ faviconSourceLabels[src] }}
-              </span>
-              <span v-if="idx < 2" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">→</span>
-            </template>
-          </div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <button
-              v-for="src in ['google', 'direct', 'favicon-im']" :key="src"
-              @click="setFaviconPriority(src)"
-              class="px-2.5 py-1 text-[10px] font-bold rounded border cursor-pointer transition-all duration-150"
-              :style="{
-                backgroundColor: faviconPriority[0] === src ? 'var(--accent-soft)' : 'var(--bg-secondary)',
-                color: faviconPriority.includes(src) ? 'var(--accent)' : 'var(--text-muted)',
-                borderColor: faviconPriority.includes(src) ? 'var(--accent)' : 'var(--border-card)',
-              }"
-            >
-              {{ faviconSourceLabels[src] }}
-              <span v-if="faviconPriority.includes(src)" class="ml-1">#{{ faviconPriority.indexOf(src) + 1 }}</span>
+          <div class="flex items-center gap-3">
+            <span v-if="settingsToast" class="text-[11px] font-semibold" :style="{ color: settingsToast.includes('失败') ? '#EF4444' : '#22C55E' }">{{ settingsToast }}</span>
+            <button @click="saveAllSettings" :disabled="savingSettings"
+              class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
+              :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }">
+              <Save :size="12" :stroke-width="2" />
+              {{ savingSettings ? '保存中...' : '保存所有设置' }}
             </button>
           </div>
-          <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">点击按钮调整顺序：第一个被点击的排最高优先，依此类推。</p>
         </div>
 
-        <!-- Default Theme -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+        <!-- 功能与权限 -->
+        <div class="rounded-[var(--radius-lg)] border overflow-hidden"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🎨 默认主题</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">新用户首次访问时，浅色与深色模式分别使用的默认主题外观。</p>
-
-          <div class="space-y-2">
-            <p class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">浅色模式默认</p>
-            <div class="flex items-center gap-3 flex-wrap">
-              <label v-for="t in lightThemes" :key="t.id" class="flex items-center gap-2 cursor-pointer">
-                <input v-model="defaultLightTheme" :value="t.id" type="radio" class="radio-accent" />
-                <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">{{ t.label }}</span>
-              </label>
+          <div class="px-5 py-4 border-b flex items-center gap-3" :style="{ borderColor: 'var(--border-card)' }">
+            <div class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0" :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }">
+              <SlidersHorizontal :size="15" :stroke-width="1.5" />
+            </div>
+            <div class="min-w-0">
+              <h3 class="text-sm font-bold tracking-tight" :style="{ color: 'var(--text-primary)' }">功能与权限</h3>
+              <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">控制首页展示、用户注册与自定义能力</p>
             </div>
           </div>
 
-          <div class="space-y-2">
-            <p class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">深色模式默认</p>
-            <div class="flex items-center gap-3 flex-wrap">
-              <label v-for="t in darkThemes" :key="t.id" class="flex items-center gap-2 cursor-pointer">
-                <input v-model="defaultDarkTheme" :value="t.id" type="radio" class="radio-accent" />
-                <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">{{ t.label }}</span>
-              </label>
+          <div class="settings-rows">
+            <!-- 点击排行榜 -->
+            <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">点击排行榜</div>
+                <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">控制首页前 8 名排行榜的可见范围</p>
+              </div>
+              <SettingsSegmented v-model="leaderboardVisibility" :options="leaderboardVisibilityOptions" />
+            </div>
+
+            <!-- 用户注册 -->
+            <div class="px-5 py-4 space-y-3">
+              <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div class="flex-1 min-w-0">
+                  <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">用户注册</div>
+                  <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">关闭后登录页将隐藏注册入口</p>
+                </div>
+                <SettingsSegmented v-model="registrationEnabled" :options="registrationOptions" />
+              </div>
+              <div>
+                <label class="text-[10px] font-bold uppercase tracking-wider block mb-1.5" :style="{ color: 'var(--text-muted)' }">允许的邮箱后缀</label>
+                <input
+                  v-model="allowedEmailDomains"
+                  type="text"
+                  placeholder="例如：gmail.com, qq.com, 163.com"
+                  class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                  :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }"
+                />
+                <p class="text-[10px] mt-1" :style="{ color: 'var(--text-muted)' }">仅注册开启时生效，逗号分隔；留空不限制</p>
+              </div>
+            </div>
+
+            <!-- 用户自定义 -->
+            <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">允许用户自定义分类与链接</div>
+                <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">普通用户可在主页添加、编辑、删除自己的分类和链接；可在用户管理中单独覆盖</p>
+              </div>
+              <SettingsSegmented v-model="userCustomizationEnabled" :options="allowOptions" />
+            </div>
+
+            <!-- 隐藏默认导航 -->
+            <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">允许隐藏默认导航</div>
+                <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">普通用户可在偏好设置中隐藏系统默认导航；可在用户管理中单独覆盖</p>
+              </div>
+              <SettingsSegmented v-model="userHideDefaultNavEnabled" :options="allowOptions" />
+            </div>
+
+            <!-- 搜索功能 -->
+            <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">搜索功能</div>
+                <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">回车跳转第三方搜索引擎，或仅做本地导航过滤</p>
+              </div>
+              <SettingsSegmented v-model="searchEnabled" :options="searchOptions" />
             </div>
           </div>
         </div>
 
-        <!-- Mail Service Config (SMTP / Resend) -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+        <!-- 品牌与外观 -->
+        <div class="rounded-[var(--radius-lg)] border overflow-hidden"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">📧 邮件发送服务</h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">选择一种邮件发送方式，用于发送注册/重置密码验证码。留空时回退到 .env 配置或开发模式（控制台输出验证码）。</p>
+          <div class="px-5 py-4 border-b flex items-center gap-3" :style="{ borderColor: 'var(--border-card)' }">
+            <div class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0" :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }">
+              <Palette :size="15" :stroke-width="1.5" />
+            </div>
+            <div class="min-w-0">
+              <h3 class="text-sm font-bold tracking-tight" :style="{ color: 'var(--text-primary)' }">品牌与外观</h3>
+              <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">站点信息、图标获取顺序与默认主题</p>
+            </div>
+          </div>
+
+          <div class="settings-rows">
+            <!-- 站点品牌 -->
+            <div class="px-5 py-4 space-y-3">
+              <div>
+                <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">站点品牌</div>
+                <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">显示在浏览器标签页、邮件模板等位置</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="space-y-1.5">
+                  <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">站点名称</label>
+                  <input v-model="siteName" type="text" :placeholder="ENV_SITE_NAME"
+                    class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                    :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+                  <p v-if="!siteName" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">留空使用 .env 默认值：{{ ENV_SITE_NAME }}</p>
+                </div>
+                <div class="space-y-1.5">
+                  <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">标签 (Tagline)</label>
+                  <input v-model="siteTagline" type="text" :placeholder="ENV_SITE_TAGLINE"
+                    class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                    :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+                  <p v-if="!siteTagline" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">留空使用 .env 默认值：{{ ENV_SITE_TAGLINE }}</p>
+                </div>
+                <div class="space-y-1.5 sm:col-span-2">
+                  <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">站点图标 (Favicon URL)</label>
+                  <input v-model="siteIcon" type="text" placeholder="https://example.com/favicon.ico"
+                    class="w-full px-3 py-2 text-xs font-medium border outline-none rounded-md transition-all duration-200"
+                    :style="{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', borderColor: 'var(--border-input)' }" />
+                </div>
+              </div>
+            </div>
+
+            <!-- 图标解析顺序 -->
+            <div class="px-5 py-4 space-y-3">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">图标解析顺序</div>
+                  <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">从上到下依次尝试，前一个失败时自动回退；可拖拽或点箭头调整</p>
+                </div>
+                <button @click="resetFaviconPriority"
+                  class="flex items-center gap-1 shrink-0 px-2 py-1 text-[10px] font-bold rounded-md border cursor-pointer transition-all duration-150 hover:opacity-70"
+                  :style="{ color: 'var(--text-muted)', borderColor: 'var(--border-card)', backgroundColor: 'var(--bg-secondary)' }">
+                  <RotateCcw :size="11" :stroke-width="2" /> 恢复默认
+                </button>
+              </div>
+              <ul class="space-y-2">
+                <li v-for="(src, idx) in faviconPriority" :key="src" draggable="true"
+                  @dragstart="faviconDragIndex = idx" @dragover.prevent @drop.prevent="dropFavicon(idx)" @dragend="faviconDragIndex = -1"
+                  class="group flex items-center gap-3 p-2.5 rounded-lg border cursor-grab active:cursor-grabbing transition-all duration-150"
+                  :style="{
+                    backgroundColor: idx === 0 ? 'var(--accent-soft)' : 'var(--bg-input)',
+                    borderColor: idx === 0 ? 'var(--accent)' : 'var(--border-input)',
+                    opacity: faviconDragIndex === idx ? 0.4 : 1,
+                  }">
+                  <span class="flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-black shrink-0"
+                    :style="{ backgroundColor: idx === 0 ? 'var(--accent)' : 'var(--bg-badge)', color: idx === 0 ? '#FFFFFF' : 'var(--text-muted)' }">{{ idx + 1 }}</span>
+                  <GripVertical :size="14" :stroke-width="1.5" class="shrink-0 opacity-40 group-hover:opacity-70" :color="'var(--text-muted)'" />
+                  <div class="flex-1 min-w-0">
+                    <div class="text-xs font-bold truncate" :style="{ color: 'var(--text-primary)' }">{{ faviconSourceLabels[src] }}</div>
+                    <div class="text-[10px] truncate" :style="{ color: 'var(--text-muted)' }">{{ faviconSourceHints[src] }}</div>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button @click="moveFavicon(idx, -1)" :disabled="idx === 0" aria-label="上移"
+                      class="p-1 rounded-md border cursor-pointer transition-all duration-150 disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-70"
+                      :style="{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }"><ChevronUp :size="13" :stroke-width="2" /></button>
+                    <button @click="moveFavicon(idx, 1)" :disabled="idx === faviconPriority.length - 1" aria-label="下移"
+                      class="p-1 rounded-md border cursor-pointer transition-all duration-150 disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-70"
+                      :style="{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }"><ChevronDown :size="13" :stroke-width="2" /></button>
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <!-- 默认主题 -->
+            <div class="px-5 py-4 space-y-4">
+              <div>
+                <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">默认主题</div>
+                <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">新用户首次访问时，浅色与深色模式分别使用的默认外观</p>
+              </div>
+              <div class="space-y-3">
+                <div class="space-y-2">
+                  <p class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">浅色模式默认</p>
+                  <div class="flex flex-wrap gap-2">
+                    <button v-for="t in lightThemes" :key="t.id" type="button"
+                      @click="defaultLightTheme = t.id"
+                      class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border transition-all duration-150 cursor-pointer"
+                      :style="{
+                        backgroundColor: defaultLightTheme === t.id ? 'var(--accent-soft)' : 'var(--bg-input)',
+                        borderColor: defaultLightTheme === t.id ? 'var(--accent)' : 'var(--border-input)',
+                      }">
+                      <span class="flex items-center gap-0.5">
+                        <span v-for="(c, i) in [t.preview.bg, t.preview.card, t.preview.accent]" :key="i"
+                          class="w-2 h-2 rounded-full border" :style="{ backgroundColor: c, borderColor: 'var(--border-card)' }"></span>
+                      </span>
+                      <span class="text-[11px] font-semibold" :style="{ color: defaultLightTheme === t.id ? 'var(--accent)' : 'var(--text-secondary)' }">{{ t.label }}</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="space-y-2">
+                  <p class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">深色模式默认</p>
+                  <div class="flex flex-wrap gap-2">
+                    <button v-for="t in darkThemes" :key="t.id" type="button"
+                      @click="defaultDarkTheme = t.id"
+                      class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border transition-all duration-150 cursor-pointer"
+                      :style="{
+                        backgroundColor: defaultDarkTheme === t.id ? 'var(--accent-soft)' : 'var(--bg-input)',
+                        borderColor: defaultDarkTheme === t.id ? 'var(--accent)' : 'var(--border-input)',
+                      }">
+                      <span class="flex items-center gap-0.5">
+                        <span v-for="(c, i) in [t.preview.bg, t.preview.card, t.preview.accent]" :key="i"
+                          class="w-2 h-2 rounded-full border" :style="{ backgroundColor: c, borderColor: 'var(--border-card)' }"></span>
+                      </span>
+                      <span class="text-[11px] font-semibold" :style="{ color: defaultDarkTheme === t.id ? 'var(--accent)' : 'var(--text-secondary)' }">{{ t.label }}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 邮件服务 -->
+        <div class="rounded-[var(--radius-lg)] border overflow-hidden"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <div class="px-5 py-4 border-b flex items-center gap-3" :style="{ borderColor: 'var(--border-card)' }">
+            <div class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0" :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }">
+              <Mail :size="15" :stroke-width="1.5" />
+            </div>
+            <div class="min-w-0">
+              <h3 class="text-sm font-bold tracking-tight" :style="{ color: 'var(--text-primary)' }">邮件服务</h3>
+              <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">用于注册与找回密码验证码；留空回退到 .env 或开发模式控制台</p>
+            </div>
+          </div>
+          <div class="px-5 py-4 space-y-4">
 
           <!-- Provider selector -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1511,18 +1583,10 @@ onMounted(() => {
               :style="{ color: smtpTestOk ? '#22C55E' : '#EF4444' }"
             >{{ smtpTestResult }}</span>
           </div>
+          </div>
         </div>
 
-        <!-- Save button -->
-        <div class="flex items-center gap-3">
-          <button @click="saveAllSettings" :disabled="savingSettings"
-            class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
-            :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }">
-            <Save :size="12" :stroke-width="2" />
-            {{ savingSettings ? '保存中...' : '保存所有设置' }}
-          </button>
-          <span v-if="settingsToast" class="text-[11px] font-semibold" :style="{ color: settingsToast.includes('失败') ? '#EF4444' : '#22C55E' }">{{ settingsToast }}</span>
-        </div>
+        <FullBackupRestore />
       </section>
       </template>
 
@@ -1732,3 +1796,9 @@ onMounted(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.settings-rows > * + * {
+  border-top: 1px solid var(--border-card);
+}
+</style>

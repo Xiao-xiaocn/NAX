@@ -620,7 +620,6 @@ function handleLoginClick(tab) {
               :model-value="searchEngine"
               :options="searchEngineOptions"
               placeholder="选择搜索引擎"
-              :teleport="false"
               @change="setSearchEngine"
             />
           </section>

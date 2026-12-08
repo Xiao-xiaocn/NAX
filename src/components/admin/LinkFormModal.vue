@@ -7,6 +7,7 @@ import {
   Sparkles, Zap, BookOpen, MessageCircle, Package,
   PenTool, Triangle, LineChart, Database, FileCode,
   Command, Circle, Globe, Bot, Wrench, Cpu,
+  Lock, Users,
   Camera, Music, Video, ShoppingBag, Heart,
 } from '@lucide/vue'
 
@@ -29,7 +30,7 @@ const icon = ref('Circle')
 const iconUrl = ref('')
 const tagsInput = ref('')
 const categoryId = ref('')
-const isPublic = ref(false)
+const visibility = ref(0)
 const error = ref('')
 const saving = ref(false)
 const iconManuallySet = ref(false)
@@ -55,6 +56,12 @@ const categoryOptions = computed(() =>
 const protocolOptions = [
   { value: 'https://', label: 'https://' },
   { value: 'http://', label: 'http://' },
+]
+
+const visibilityOptions = [
+  { value: 0, label: '仅自己', hint: '默认私有，只有你能看到', icon: Lock },
+  { value: 2, label: '登录可见', hint: '任意登录用户可见，未登录不显示', icon: Users },
+  { value: 1, label: '所有人可见', hint: '未登录访客也能看到', icon: Globe },
 ]
 
 // ── AI Autocomplete ────────────────────────────
@@ -188,10 +195,12 @@ watch(() => props.link, (link) => {
     }
     tagsInput.value = Array.isArray(link.tags) ? link.tags.join(', ') : ''
     categoryId.value = link.category_id || link.category || ''
-    isPublic.value = !!(link.is_public)
+    const v = Number(link.is_public)
+    visibility.value = v === 1 || v === 2 ? v : 0
   } else {
     // New link — reset, auto-select category from homepage context
     iconManuallySet.value = false
+    visibility.value = 0
     categoryId.value = props.defaultCategoryId || ''
   }
 }, { immediate: true })
@@ -229,7 +238,7 @@ async function handleSubmit() {
     tags,
     category_id: categoryId.value,
     category: categoryId.value,
-    is_public: isPublic.value,
+    is_public: visibility.value,
     isEdit,
   })
 }
@@ -337,17 +346,41 @@ async function handleSubmit() {
               :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-primary)' }" />
           </div>
 
-          <!-- Public toggle -->
-          <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
-            :style="{
-              backgroundColor: isPublic ? 'var(--accent-soft)' : 'var(--bg-input)',
-              borderColor: isPublic ? 'var(--accent)' : 'var(--border-input)',
-            }"
-          >
-            <input v-model="isPublic" type="checkbox" class="checkbox-accent" />
-            <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">所有用户共有</span>
-            <span class="text-[10px]" :style="{ color: 'var(--text-muted)' }">（公开此链接给所有用户）</span>
-          </label>
+          <!-- Visibility -->
+          <div class="space-y-1.5">
+            <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">可见范围</label>
+            <div class="space-y-1.5">
+              <label
+                v-for="opt in visibilityOptions"
+                :key="opt.value"
+                class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
+                :style="{
+                  backgroundColor: visibility === opt.value ? 'var(--accent-soft)' : 'var(--bg-input)',
+                  borderColor: visibility === opt.value ? 'var(--accent)' : 'var(--border-input)',
+                }"
+              >
+                <input v-model="visibility" :value="opt.value" type="radio" class="radio-accent" />
+                <component
+                  :is="opt.icon"
+                  :size="13"
+                  :stroke-width="1.5"
+                  :color="visibility === opt.value ? 'var(--accent)' : 'var(--text-muted)'"
+                />
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">{{ opt.label }}</div>
+                  <div class="text-[10px] mt-0.5" :style="{ color: 'var(--text-muted)' }">{{ opt.hint }}</div>
+                </div>
+                <span
+                  v-if="visibility === opt.value"
+                  class="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0"
+                  :style="{ backgroundColor: 'var(--accent)', color: '#FFFFFF' }"
+                >已选择</span>
+              </label>
+            </div>
+            <p v-if="visibility > 0" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
+              发布后需管理员审核，审核通过前仅自己可见。
+            </p>
+          </div>
 
           <!-- Icon preview + picker -->
           <div class="space-y-2">

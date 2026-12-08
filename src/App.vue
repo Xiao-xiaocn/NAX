@@ -1,5 +1,5 @@
 <script setup>
-import { provide, onMounted, computed } from 'vue'
+import { provide, onMounted, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useTheme } from './composables/useTheme'
 import { useSearch } from './composables/useSearch'
@@ -40,6 +40,11 @@ provide('navLinks', { navLinks, categories })
 provide('editMode', editMode)
 provide('siteSettings', siteSettings)
 provide('confirm', { confirm: confirmCtx.confirm, alert: confirmCtx.alert })
+
+// Click stats are scoped to the caller's visible links — refresh after login/logout
+watch(() => auth.isLoggedIn.value, () => {
+  clicks.fetchStats()
+})
 
 // On mount: check init status first, then everything else
 // Body stays hidden (initial-loading) until nav data is loaded — prevents all flashes

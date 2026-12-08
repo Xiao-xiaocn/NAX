@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS categories (
   sort_order    INTEGER NOT NULL DEFAULT 0,
   user_id       INTEGER DEFAULT NULL REFERENCES users(id)
                 ON DELETE CASCADE ON UPDATE CASCADE,
-  is_public     INTEGER NOT NULL DEFAULT 0,
+  is_public     INTEGER NOT NULL DEFAULT 0, -- 0=private, 1=public, 2=login-only
   review_status TEXT    NOT NULL DEFAULT 'approved'
                 CHECK (review_status IN ('pending', 'approved', 'rejected', 'banned')),
   review_reason TEXT    DEFAULT NULL,
@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS nav_links (
   sort_order    INTEGER NOT NULL DEFAULT 0,
   user_id       INTEGER DEFAULT NULL REFERENCES users(id)
                 ON DELETE CASCADE ON UPDATE CASCADE,
-  is_public     INTEGER NOT NULL DEFAULT 0,
+  is_public     INTEGER NOT NULL DEFAULT 0, -- 0=private, 1=public, 2=login-only
   review_status TEXT    NOT NULL DEFAULT 'pending'
                 CHECK (review_status IN ('pending', 'approved', 'rejected', 'banned')),
   review_reason TEXT    DEFAULT NULL,
