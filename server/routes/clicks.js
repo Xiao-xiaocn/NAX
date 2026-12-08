@@ -74,7 +74,7 @@ router.post('/', optionalAuth, async (req, res) => {
     const userAgent = (req.headers['user-agent'] || '').slice(0, 512)
 
     const [result] = await pool.query(
-      'INSERT INTO clicks (link_id, user_id, ip_address, user_agent) VALUES (?, ?, ?, ?)',
+      'INSERT INTO clicks (link_id, user_id, ip_address, user_agent) VALUES (?, ?, ?, ?) RETURNING id',
       [linkId, userId, ip, userAgent],
     )
 
@@ -109,7 +109,8 @@ router.get('/stats', async (req, res) => {
     // Also return total clicks and recent 24h counts
     const [totalRow] = await pool.query('SELECT COUNT(*) AS total FROM clicks')
     const [recentRow] = await pool.query(
-      'SELECT COUNT(*) AS total FROM clicks WHERE created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)',
+      'SELECT COUNT(*) AS total FROM clicks WHERE created_at > ?',
+      [new Date(Date.now() - 24 * 60 * 60_000)],
     )
 
     res.json({

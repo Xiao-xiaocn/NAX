@@ -7,82 +7,45 @@
  *
  * 可作为独立脚本运行（npm run db:migrate），
  * 也可被 init-db.js 导入复用已有连接。
+ *
+ * 注意：迁移 SQL 需与 DB_CLIENT 对应的数据库方言一致
+ * （mysql / postgres / sqlite）。
  */
 
-import mysql from 'mysql2/promise'
 import { readdirSync, readFileSync, existsSync } from 'fs'
-import { resolve, dirname, extname } from 'path'
+import { resolve, dirname, extname, basename } from 'path'
 import { fileURLToPath } from 'url'
-import { execSync } from 'child_process'
 import { config } from './env.js'
+import { createSession } from './db.js'
+import { getWslHost, isLocalHost } from './db/wsl.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const migrationsDir = resolve(__dirname, 'migrations')
 
 /**
- * WSL2 IP 自动检测（Windows）
- * ─────────────────────────────
- * 当 DB_HOST 为 localhost/127.0.0.1 时，检测 WSL2 虚拟机的实际 IP。
- * 适用场景：MySQL 运行在 WSL2 中，Node.js 运行在 Windows 上。
- */
-function getEffectiveHost(host) {
-  if (process.platform !== 'win32') return host
-  if (host !== 'localhost' && host !== '127.0.0.1') return host
-  try {
-    const result = execSync('wsl ip addr show eth0', {
-      timeout: 5000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-    const text = result.toString()
-    const match = text.match(/inet\s+(\d+\.\d+\.\d+\.\d+)/)
-    if (match) {
-      console.log(`  ℹ WSL2 detected at ${match[1]} (replacing ${host})`)
-      return match[1]
-    }
-  } catch {
-    // Not WSL or WSL not available — use original host
-  }
-  return host
-}
-
-/**
  * 执行增量迁移。
- * @param {import('mysql2/promise').Connection} [conn] 可复用已有连接；不传则自建
+ * @param {object} [session] createSession() 返回的连接；不传则自建
  * @returns {Promise<number>} 本次应用的迁移数量
  */
-export async function runMigrations(conn = null) {
-  const password = config.db.password
-  if (!password) {
-    throw new Error('DB_PASSWORD not set. Create a .env file or set environment variable.')
-  }
+export async function runMigrations(session = null) {
+  let ownSession = false
 
-  let ownConn = false
-  if (!conn) {
-    const host = getEffectiveHost(config.db.host)
-    conn = await mysql.createConnection({
-      host,
-      port: config.db.port,
-      user: config.db.user,
-      password,
-      database: config.db.database,
-      multipleStatements: true,
-    })
-    ownConn = true
-    console.log(`✓ Connected to MySQL — database \`${config.db.database}\``)
+  if (!session) {
+    const host = config.db.client === 'mysql' && isLocalHost(config.db.host)
+      ? (getWslHost() || config.db.host)
+      : config.db.host
+
+    session = await createSession({ host })
+    ownSession = true
+    console.log(`✓ Connected to ${config.db.client} — ${config.db.client === 'sqlite' ? config.db.file : config.db.database}`)
   }
 
   try {
     // 确保追踪表存在（兼容从旧版本升级、手动迁移等情况）
-    await conn.query(`
-      CREATE TABLE IF NOT EXISTS schema_migrations (
-        version     VARCHAR(20)  NOT NULL PRIMARY KEY,
-        name        VARCHAR(200) NOT NULL,
-        applied_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `)
+    await session.exec(session.migrationsTableDDL)
 
     // 读取已执行的迁移版本
-    const [rows] = await conn.query('SELECT version FROM schema_migrations ORDER BY version')
+    const [rows] = await session.query('SELECT version FROM schema_migrations ORDER BY version')
     const applied = new Set(rows.map((r) => r.version))
     console.log(`  Applied migrations: ${applied.size > 0 ? [...applied].join(', ') : '(none)'}`)
 
@@ -125,7 +88,11 @@ export async function runMigrations(conn = null) {
       const sql = readFileSync(filePath, 'utf-8')
 
       try {
-        await conn.query(sql)
+        await session.exec(sql)
+        await session.query(
+          'INSERT INTO schema_migrations (version, name) VALUES (?, ?)',
+          [version, basename(file, '.sql')],
+        )
         console.log(`✓ ${file} — applied`)
       } catch (err) {
         console.error(`✗ ${file} — FAILED:`, err.message)
@@ -136,8 +103,8 @@ export async function runMigrations(conn = null) {
     console.log(`\n✅ ${pending.length} migration(s) applied successfully.`)
     return pending.length
   } finally {
-    if (ownConn) {
-      await conn.end()
+    if (ownSession) {
+      await session.close()
     }
   }
 }

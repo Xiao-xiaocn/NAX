@@ -5,7 +5,7 @@
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org)
 [![Vue](https://img.shields.io/badge/vue-3.5-green.svg)](https://vuejs.org)
 [![Express](https://img.shields.io/badge/express-4.x-blue.svg)](https://expressjs.com)
-[![MySQL](https://img.shields.io/badge/mysql-%3E%3D8.0-orange.svg)](https://www.mysql.com)
+[![Database](https://img.shields.io/badge/database-MySQL%20%7C%20PostgreSQL%20%7C%20SQLite-orange.svg)](#切换数据库)
 
 ## 功能特性
 
@@ -28,7 +28,7 @@
 | ---- | ------------------------------------------------------------ |
 | 前端   | Vue 3 Composition API、Vite、Tailwind CSS、Vue Router、Lucide 图标 |
 | 后端   | Express 4（ES Modules）                                        |
-| 数据库  | MySQL 8+（mysql2/promise）                                     |
+| 数据库  | MySQL 8+ / PostgreSQL 13+ / SQLite（可切换，见「切换数据库」）            |
 | 认证   | 自签名 JWT（HMAC-SHA256）                                         |
 | 密码   | PBKDF2-SHA512 + 随机盐                                          |
 | 邮件   | Nodemailer 10（SMTP）或 Resend API                              |
@@ -37,10 +37,11 @@
 ## 环境要求
 
 - Node.js >= 20（推荐 22 LTS 及以上）
-- MySQL >= 8.0
+- MySQL >= 8.0 或 PostgreSQL >= 13（任选其一；也可使用 SQLite，无需数据库服务）
 - npm >= 9
 
 > Nodemailer 10 要求 Node.js 20+；低于该版本会导致后端无法启动。
+> SQLite 驱动使用 Node.js 内置 `node:sqlite`，需要 Node.js >= 22.13。
 
 ## 本地开发
 
@@ -67,11 +68,18 @@ cp .env.example .env
 至少填写数据库连接，并生成一个随机的 `JWT_SECRET`：
 
 ```env
+# 数据库类型：mysql | postgres | sqlite
+DB_CLIENT=mysql
+
 DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_USER=root
 DB_PASSWORD=你的数据库密码
 DB_NAME=nax_nav
+
+# 使用 SQLite 时改为：
+# DB_CLIENT=sqlite
+# DB_FILE=data/nax.db
 
 API_PORT=3001
 BIND_HOST=0.0.0.0
@@ -111,11 +119,14 @@ npm run dev
 
 | 变量                        | 默认值           | 说明                                   |
 | ------------------------- | ------------- | ------------------------------------ |
-| `DB_HOST`                 | `127.0.0.1`   | MySQL 地址                             |
-| `DB_PORT`                 | `3306`        | MySQL 端口                             |
+| `DB_CLIENT`               | `mysql`       | 数据库类型：`mysql` / `postgres` / `sqlite` |
+| `DB_HOST`                 | `127.0.0.1`   | 数据库地址（MySQL / PostgreSQL）             |
+| `DB_PORT`                 | `3306`        | 数据库端口，PostgreSQL 未填写时默认 `5432`       |
 | `DB_USER`                 | `root`        | 数据库用户，生产环境建议使用独立低权限用户                |
 | `DB_PASSWORD`             | 空             | 数据库密码                                |
-| `DB_NAME`                 | `nax_nav`     | 数据库名                                 |
+| `DB_NAME`                 | `nax_nav`     | 数据库名（SQLite 忽略）                       |
+| `DB_FILE`                 | `data/nax.db` | SQLite 数据库文件路径                        |
+| `DB_SSL`                  | `false`       | 远程数据库是否启用 TLS                        |
 | `API_PORT`                | `3001`        | Express 监听端口                         |
 | `BIND_HOST`               | `0.0.0.0`     | 监听地址；生产环境建议 `127.0.0.1`              |
 | `NODE_ENV`                | `development` | 生产环境设为 `production`                  |
@@ -134,6 +145,41 @@ npm run dev
 | `VITE_DEFAULT_THEME`      | `apple`       | 首次访问的默认主题                            |
 
 `CORS_ORIGINS` 支持逗号分隔多个完整来源，也支持 `*.xgoto.cn` 形式的通配符。前后端同域部署时浏览器视为同源，无需配置。
+
+### 切换数据库
+
+项目通过 `DB_CLIENT` 在启动时选择驱动，业务 SQL 已做方言适配，无需修改代码：
+
+```bash
+# MySQL（默认）
+DB_CLIENT=mysql
+
+# PostgreSQL
+DB_CLIENT=postgres
+DB_PORT=5432
+
+# SQLite（无需安装数据库服务，Node.js >= 22.13）
+DB_CLIENT=sqlite
+DB_FILE=data/nax.db
+```
+
+切换后执行 `npm run db:init` 在新数据库中创建表结构。三种数据库的建表脚本分别位于
+`server/schema/mysql.sql`、`server/schema/postgres.sql`、`server/schema/sqlite.sql`。
+
+> 不同数据库之间不会自动迁移数据，切换后需重新导入导航数据（管理后台支持 JSON 导入/导出）。
+
+### 数据库账号权限
+
+`npm run db:init` 会先检查目标数据库是否存在，不存在才执行 `CREATE DATABASE`：
+
+- **MySQL**：账号需具备建库权限；若已手动建库并授权，普通库权限即可
+- **PostgreSQL**：`CREATE DATABASE` 需要 `CREATEDB` 角色属性（无法通过 `GRANT` 授予），二选一：
+  1. 先用管理员建库：`CREATE DATABASE nax_nav OWNER nax_app;`
+     —— 库已存在时脚本会跳过建库，账号无需 `CREATEDB`
+  2. 或授予属性：`ALTER USER nax_app CREATEDB;`（初始化完成后可用 `NOCREATEDB` 收回）
+- **SQLite**：无权限概念，只需对 `DB_FILE` 所在目录有写权限
+
+生产环境不建议使用数据库超级用户运行应用，普通账号 + 库所有者权限即可。
 
 ## 生产部署
 
@@ -161,14 +207,18 @@ package-lock.json
 ```bash
 cd /opt/nax-backend
 npm ci --omit=dev
-NODE_ENV=production node server/index.js
+NODE_ENV=production npm start
 ```
+
+`npm start` 等价于 `node server/index.js`（定义在 `package.json`）。1Panel、Docker 等把
+`npm start` 作为默认启动命令的平台可直接使用，无需额外配置。
 
 使用 PM2：
 
 ```bash
 npm install -g pm2
-pm2 start server/index.js --name nax-api --time
+pm2 start npm --name nax-api -- start
+# 也可直接指定入口：pm2 start server/index.js --name nax-api --time
 pm2 save
 pm2 startup
 ```
@@ -182,6 +232,15 @@ npm run db:init
 # 已有数据库升级
 npm run db:migrate
 ```
+
+> 容器部署时数据库主机名通常是 Docker 内网名称（如 `1Panel-postgresql-Tw0r`），宿主机无法解析，
+> 需进入容器执行：
+>
+> ```bash
+> docker exec -it <容器名> npm run db:init
+> ```
+>
+> 建表脚本使用 `CREATE TABLE IF NOT EXISTS`，可重复执行，不会覆盖已有数据。
 
 ### 4. Nginx 反向代理
 
@@ -236,7 +295,9 @@ nginx -t && nginx -s reload
 ### 5. 1Panel 部署要点
 
 - 网站：创建静态站点，根目录指向前端 `index.html` 所在目录，并配置 SPA 回退
-- 运行环境：创建 Node.js 运行环境，项目目录为后端目录，启动命令 `node server/index.js`，端口 `3001`
+- 运行环境：创建 Node.js 运行环境，项目目录为后端目录，启动命令 `npm start`（等价于
+  `node server/index.js`），端口与 `API_PORT` 保持一致
+- 初始化：首次部署后在运行环境「终端」执行 `npm run db:init`，否则接口会报「表不存在」
 - 反向代理：`/api` 指向 `http://127.0.0.1:3001`
 - `.env`：设置 `BIND_HOST=127.0.0.1`、`NODE_ENV=production`、`TRUST_PROXY=true`
 - 修改 `.env` 后必须重启 Node 运行环境
@@ -330,9 +391,10 @@ nax/
 ├── server/
 │   ├── index.js              # Express 入口、安全中间件、静态资源
 │   ├── env.js                # 环境变量加载与类型化配置
-│   ├── db.js                 # MySQL 连接池
+│   ├── db.js                 # 数据库抽象层（按 DB_CLIENT 选择驱动）
+│   ├── db/                   # MySQL / PostgreSQL / SQLite 驱动适配
 │   ├── mailer.js             # SMTP / Resend 邮件发送
-│   ├── schema.sql            # 数据库表结构
+│   ├── schema/               # 三种数据库的建表脚本
 │   ├── init-db.js            # 初始化数据库
 │   ├── migrate.js            # 增量迁移
 │   ├── migrations/
@@ -392,6 +454,7 @@ nax/
 
 | 命令                   | 说明                   |
 | -------------------- | -------------------- |
+| `npm start`          | 启动后端（生产模式入口，同 `node server/index.js`） |
 | `npm run dev`        | 启动 Vite 开发服务器（:5173） |
 | `npm run dev:api`    | 启动后端并热重载（:3001）      |
 | `npm run build`      | 构建前端到 `dist/`        |
@@ -448,6 +511,27 @@ TRUST_PROXY=true
 - 465 端口设置 `SMTP_SECURE=true`，587 端口设置 `false`
 - Resend 发件人必须使用已验证域名
 - 生产环境需配置邮件服务，开发环境验证码只打印在控制台
+
+### 接口报「表不存在」（`relation "users" does not exist` / `42P01`）
+
+数据库已连接成功但尚未建表，执行一次初始化：
+
+```bash
+npm run db:init
+```
+
+容器部署需进入容器执行（数据库主机名通常是 Docker 内网地址，宿主机无法解析）：
+
+```bash
+docker exec -it <容器名> npm run db:init
+```
+
+脚本是幂等的，可重复执行，不会覆盖已有数据。
+
+### 容器反复重启，日志提示 `Missing script: "start"`
+
+镜像中的 `package.json` 是旧版本，没有 `start` 脚本。拉取最新代码重新构建镜像即可；
+临时绕过方式是把启动命令改为 `node server/index.js`。
 
 ## License
 

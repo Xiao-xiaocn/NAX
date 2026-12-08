@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import pool from '../db.js'
+import pool, { upsert } from '../db.js'
 import { requireAdmin, requireSuperAdmin } from '../middleware/auth.js'
 import { getMailConfig, sendVerificationEmail } from '../mailer.js'
 import { loadAIConfig, normalizeBaseURL } from '../services/ai.js'
@@ -77,7 +77,7 @@ router.post('/users', requireSuperAdmin, async (req, res) => {
     const adminFlag = is_admin ? 1 : 0
     const superFlag = is_super_admin ? 1 : 0
     const [result] = await pool.query(
-      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin) VALUES (?, ?, ?, ?, ?) RETURNING id`,
       [uname, umail, passwordHash, adminFlag, superFlag],
     )
 
@@ -183,19 +183,30 @@ router.post('/users/:id/demote', requireSuperAdmin, async (req, res) => {
 
 router.get('/analytics', async (req, res) => {
   try {
+    // 时间范围（用参数传递，避免各数据库日期函数差异）
+    const now = new Date()
+    const dayStart = new Date(now)
+    dayStart.setHours(0, 0, 0, 0)
+    const dayEnd = new Date(dayStart)
+    dayEnd.setDate(dayEnd.getDate() + 1)
+    const weekStart = new Date(now.getTime() - 7 * 24 * 60 * 60_000)
+    const dayWindowStart = new Date(now.getTime() - 24 * 60 * 60_000)
+
     // 1. Total clicks
     const [totalRow] = await pool.query('SELECT COUNT(*) AS total FROM clicks')
     const totalClicks = totalRow[0]?.total || 0
 
     // 2. Today's clicks
     const [todayRow] = await pool.query(
-      'SELECT COUNT(*) AS total FROM clicks WHERE DATE(created_at) = CURDATE()',
+      'SELECT COUNT(*) AS total FROM clicks WHERE created_at >= ? AND created_at < ?',
+      [dayStart, dayEnd],
     )
     const todayClicks = todayRow[0]?.total || 0
 
     // 3. This week's clicks
     const [weekRow] = await pool.query(
-      'SELECT COUNT(*) AS total FROM clicks WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)',
+      'SELECT COUNT(*) AS total FROM clicks WHERE created_at >= ?',
+      [weekStart],
     )
     const weekClicks = weekRow[0]?.total || 0
 
@@ -207,23 +218,27 @@ router.get('/analytics', async (req, res) => {
        ORDER BY count DESC`,
     )
 
-    // 5. Hourly timeline (last 24 hours)
-    const [hourly] = await pool.query(
-      `SELECT HOUR(created_at) AS hour, COUNT(*) AS count
-       FROM clicks
-       WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
-       GROUP BY HOUR(created_at)
-       ORDER BY hour`,
+    // 5 & 6. 时间序列（最近 7 天）— 在 JS 内聚合，避免 HOUR()/DATE() 的方言差异
+    const [timelineRows] = await pool.query(
+      'SELECT created_at FROM clicks WHERE created_at >= ?',
+      [weekStart],
     )
+    const hourlyMap = new Map()
+    const dailyMap = new Map()
+    for (const row of timelineRows) {
+      const created = row.created_at instanceof Date ? row.created_at : new Date(row.created_at)
+      if (Number.isNaN(created.getTime())) continue
 
-    // 6. Daily timeline (last 7 days)
-    const [daily] = await pool.query(
-      `SELECT DATE(created_at) AS date, COUNT(*) AS count
-       FROM clicks
-       WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-       GROUP BY DATE(created_at)
-       ORDER BY date`,
-    )
+      if (created >= dayWindowStart) {
+        const hour = created.getHours()
+        hourlyMap.set(hour, (hourlyMap.get(hour) || 0) + 1)
+      }
+
+      const dateKey = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, '0')}-${String(created.getDate()).padStart(2, '0')}`
+      dailyMap.set(dateKey, (dailyMap.get(dateKey) || 0) + 1)
+    }
+    const hourly = [...hourlyMap].map(([hour, count]) => ({ hour, count }))
+    const daily = [...dailyMap].map(([date, count]) => ({ date, count }))
 
     // 7. Country distribution — from clicks that have country cached
     const [countryRaw] = await pool.query(
@@ -239,7 +254,8 @@ router.get('/analytics', async (req, res) => {
     const [uniqueIPs] = await pool.query(
       `SELECT COUNT(DISTINCT ip_address) AS total
        FROM clicks
-       WHERE DATE(created_at) = CURDATE()`,
+       WHERE created_at >= ? AND created_at < ?`,
+      [dayStart, dayEnd],
     )
 
     // 9. Top IPs
@@ -417,14 +433,20 @@ router.get('/clicks/per-link/:linkId', async (req, res) => {
     )
 
     // Per-link stats: daily breakdown (last 7 days)
-    const [daily] = await pool.query(
-      `SELECT DATE(created_at) AS date, COUNT(*) AS count
-       FROM clicks
-       WHERE link_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-       GROUP BY DATE(created_at)
-       ORDER BY date`,
-      [linkId],
+    const [dailyRows] = await pool.query(
+      'SELECT created_at FROM clicks WHERE link_id = ? AND created_at >= ?',
+      [linkId, new Date(Date.now() - 7 * 24 * 60 * 60_000)],
     )
+    const dailyMap = new Map()
+    for (const row of dailyRows) {
+      const created = row.created_at instanceof Date ? row.created_at : new Date(row.created_at)
+      if (Number.isNaN(created.getTime())) continue
+      const dateKey = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, '0')}-${String(created.getDate()).padStart(2, '0')}`
+      dailyMap.set(dateKey, (dailyMap.get(dateKey) || 0) + 1)
+    }
+    const daily = [...dailyMap]
+      .map(([date, count]) => ({ date, count }))
+      .sort((a, b) => a.date.localeCompare(b.date))
 
     res.json({
       clicks,
@@ -667,11 +689,7 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
     }
 
     for (const [key, value] of updates) {
-      await pool.query(
-        `INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)
-         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
-        [key, value],
-      )
+      await upsert('settings', { setting_key: key, setting_value: value }, ['setting_key'])
     }
 
     // Reset mailer transporter/cache if mail settings changed
@@ -959,8 +977,8 @@ router.put('/links/review/:linkId', async (req, res) => {
     const reviewStatus = action === 'approve' ? 'approved' : (action === 'reject' ? 'rejected' : 'banned')
 
     // Build UPDATE: reject/ban also set is_public = 0 (auto-private)
-    const updateFields = ['review_status = ?', 'review_reason = ?', 'reviewed_by = ?', 'reviewed_at = NOW()']
-    const updateParams = [reviewStatus, reason || null, req.user.id]
+    const updateFields = ['review_status = ?', 'review_reason = ?', 'reviewed_by = ?', 'reviewed_at = ?']
+    const updateParams = [reviewStatus, reason || null, req.user.id, new Date()]
     if (action === 'reject' || action === 'ban') {
       updateFields.push('is_public = 0')
     }
@@ -1083,8 +1101,8 @@ router.put('/categories/review/:categoryId', async (req, res) => {
     const reviewStatus = action === 'approve' ? 'approved' : (action === 'reject' ? 'rejected' : 'banned')
 
     // Build UPDATE: reject/ban also set is_public = 0 (auto-private)
-    const updateFields = ['review_status = ?', 'review_reason = ?', 'reviewed_by = ?', 'reviewed_at = NOW()']
-    const updateParams = [reviewStatus, reason || null, req.user.id]
+    const updateFields = ['review_status = ?', 'review_reason = ?', 'reviewed_by = ?', 'reviewed_at = ?']
+    const updateParams = [reviewStatus, reason || null, req.user.id, new Date()]
     if (action === 'reject' || action === 'ban') {
       updateFields.push('is_public = 0')
     }

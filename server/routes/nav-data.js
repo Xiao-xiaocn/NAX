@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import pool from '../db.js'
+import pool, { insert, insertIgnore, upsert, isDuplicateError } from '../db.js'
 import { requireAdmin, requireAuth, optionalAuth } from '../middleware/auth.js'
 
 const router = Router()
@@ -219,11 +219,14 @@ router.post('/seed', requireAdmin, async (_req, res) => {
     let catCount = 0
     for (let i = 0; i < categories.length; i++) {
       const c = categories[i]
-      const [r] = await pool.query(
-        `INSERT IGNORE INTO categories (id, label, icon, sort_order, is_public) VALUES (?, ?, ?, ?, 1)`,
-        [c.id, c.label, c.icon, i],
-      )
-      if (r.affectedRows > 0) catCount++
+      const affected = await insertIgnore('categories', {
+        id: c.id,
+        label: c.label,
+        icon: c.icon,
+        sort_order: i,
+        is_public: 1,
+      })
+      if (affected > 0) catCount++
     }
 
     let linkCount = 0
@@ -231,12 +234,19 @@ router.post('/seed', requireAdmin, async (_req, res) => {
       const links = navLinks.filter((l) => l.category === cat.id)
       for (let li = 0; li < links.length; li++) {
         const l = links[li]
-        const [r] = await pool.query(
-          `INSERT IGNORE INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, is_public, review_status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'approved')`,
-          [l.id, l.title, l.description, l.url, l.icon, JSON.stringify(l.tags || []), cat.id, li],
-        )
-        if (r.affectedRows > 0) linkCount++
+        const affected = await insertIgnore('nav_links', {
+          id: l.id,
+          title: l.title,
+          description: l.description,
+          url: l.url,
+          icon: l.icon,
+          tags: JSON.stringify(l.tags || []),
+          category_id: cat.id,
+          sort_order: li,
+          is_public: 1,
+          review_status: 'approved',
+        })
+        if (affected > 0) linkCount++
       }
     }
 
@@ -264,8 +274,8 @@ router.post('/categories', requireAdmin, async (req, res) => {
     }
 
     // Get max sort_order
-    const [maxRow] = await pool.query('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM categories')
-    const sortOrder = maxRow[0]?.next || 0
+    const [maxRow] = await pool.query('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_sort FROM categories')
+    const sortOrder = maxRow[0]?.next_sort || 0
 
     await pool.query(
       "INSERT INTO categories (id, label, icon, sort_order, is_public, review_status) VALUES (?, ?, ?, ?, ?, 'approved')",
@@ -275,7 +285,7 @@ router.post('/categories', requireAdmin, async (req, res) => {
     const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [id])
     res.status(201).json({ category: rows[0] })
   } catch (err) {
-    if (err.code === 'ER_DUP_ENTRY') {
+    if (isDuplicateError(err)) {
       return res.status(409).json({ error: '分类 id 已存在' })
     }
     console.error('[nav/categories]', err)
@@ -392,10 +402,10 @@ router.post('/links', requireAdmin, async (req, res) => {
 
     // Get max sort_order in this category
     const [maxRow] = await pool.query(
-      'SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM nav_links WHERE category_id = ?',
+      'SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_sort FROM nav_links WHERE category_id = ?',
       [category_id],
     )
-    const sortOrder = maxRow[0]?.next || 0
+    const sortOrder = maxRow[0]?.next_sort || 0
 
     await pool.query(
       `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, is_public, review_status)
@@ -416,7 +426,7 @@ router.post('/links', requireAdmin, async (req, res) => {
 
     res.status(201).json({ link: rows[0] })
   } catch (err) {
-    if (err.code === 'ER_DUP_ENTRY') {
+    if (isDuplicateError(err)) {
       return res.status(409).json({ error: '链接 id 已存在' })
     }
     console.error('[nav/links]', err)
@@ -556,8 +566,8 @@ router.post('/my/categories', requireAuth, checkCustomization, async (req, res) 
       }
     }
 
-    const [maxRow] = await pool.query('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM categories')
-    const sortOrder = maxRow[0]?.next || 0
+    const [maxRow] = await pool.query('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_sort FROM categories')
+    const sortOrder = maxRow[0]?.next_sort || 0
 
     // Public user categories go to pending review; super admin bypasses review
     const isPublicCat = is_public ? 1 : 0
@@ -571,7 +581,7 @@ router.post('/my/categories', requireAuth, checkCustomization, async (req, res) 
     const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [actualId])
     res.status(201).json({ category: rows[0] })
   } catch (err) {
-    if (err.code === 'ER_DUP_ENTRY') {
+    if (isDuplicateError(err)) {
       return res.status(409).json({ error: '分类 id 已存在' })
     }
     console.error('[nav/my/categories]', err)
@@ -776,10 +786,10 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
     }
 
     const [maxRow] = await pool.query(
-      'SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM nav_links WHERE category_id = ?',
+      'SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_sort FROM nav_links WHERE category_id = ?',
       [actualCategoryId],
     )
-    const sortOrder = maxRow[0]?.next || 0
+    const sortOrder = maxRow[0]?.next_sort || 0
 
     await pool.query(
       `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, user_id, is_public, review_status)
@@ -810,7 +820,7 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
 
     res.status(201).json({ link: rows[0] })
   } catch (err) {
-    if (err.code === 'ER_DUP_ENTRY') {
+    if (isDuplicateError(err)) {
       return res.status(409).json({ error: '链接 id 已存在' })
     }
     console.error('[nav/my/links]', err)
@@ -1077,7 +1087,7 @@ router.post('/import', requireAdmin, async (req, res) => {
 
     // Helper: safely convert values to SQL-compatible NULL or value
     const nullOr = (v) => v == null ? null : v
-    // Helper: convert ISO date string to MySQL datetime (null-safe)
+    // Helper: convert ISO date string to database datetime (null-safe)
     const toDatetime = (v) => {
       if (!v) return null
       try { return new Date(v).toISOString().slice(0, 19).replace('T', ' ') } catch { return null }
@@ -1093,23 +1103,22 @@ router.post('/import', requireAdmin, async (req, res) => {
     let catCount = 0
     for (let i = 0; i < data.categories.length; i++) {
       const c = data.categories[i]
-      const [r] = await pool.query(
-        mode === 'replace'
-          ? `INSERT INTO categories (id, label, icon, sort_order, user_id, is_public, review_status, review_reason, reviewed_by, reviewed_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          : `INSERT INTO categories (id, label, icon, sort_order, user_id, is_public, review_status, review_reason, reviewed_by, reviewed_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE label = VALUES(label), icon = VALUES(icon), sort_order = VALUES(sort_order),
-             user_id = VALUES(user_id), is_public = VALUES(is_public),
-             review_status = VALUES(review_status), review_reason = VALUES(review_reason),
-             reviewed_by = VALUES(reviewed_by), reviewed_at = VALUES(reviewed_at)`,
-        [
-          c.id, c.label, c.icon || 'Hash', c.sort_order ?? i,
-          nullOr(c.user_id), c.is_public ?? 0, c.review_status || 'approved',
-          nullOr(c.review_reason), nullOr(c.reviewed_by), toDatetime(c.reviewed_at),
-        ],
-      )
-      if (r.affectedRows > 0) catCount++
+      const row = {
+        id: c.id,
+        label: c.label,
+        icon: c.icon || 'Hash',
+        sort_order: c.sort_order ?? i,
+        user_id: nullOr(c.user_id),
+        is_public: c.is_public ?? 0,
+        review_status: c.review_status || 'approved',
+        review_reason: nullOr(c.review_reason),
+        reviewed_by: nullOr(c.reviewed_by),
+        reviewed_at: toDatetime(c.reviewed_at),
+      }
+      const affected = mode === 'replace'
+        ? await insert('categories', row)
+        : await upsert('categories', row, ['id'])
+      if (affected > 0) catCount++
     }
 
     // Then insert links
@@ -1118,27 +1127,26 @@ router.post('/import', requireAdmin, async (req, res) => {
       if (!isValidHttpUrl(link.url)) {
         return res.status(400).json({ error: `链接 "${link.title || link.id}" 的 URL 格式无效，仅支持 http:// 或 https:// 协议` })
       }
-      const tags = Array.isArray(link.tags) ? JSON.stringify(link.tags) : (link.tags || '[]')
-      const [r] = await pool.query(
-        mode === 'replace'
-          ? `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, user_id, is_public, review_status, review_reason, reviewed_by, reviewed_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          : `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, user_id, is_public, review_status, review_reason, reviewed_by, reviewed_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE title = VALUES(title), description = VALUES(description),
-             url = VALUES(url), icon = VALUES(icon), tags = VALUES(tags),
-             category_id = VALUES(category_id), sort_order = VALUES(sort_order),
-             user_id = VALUES(user_id), is_public = VALUES(is_public),
-             review_status = VALUES(review_status), review_reason = VALUES(review_reason),
-             reviewed_by = VALUES(reviewed_by), reviewed_at = VALUES(reviewed_at)`,
-        [
-          link.id, link.title, link.description || '', link.url, link.icon || 'Circle', tags,
-          link.category_id, link.sort_order ?? 0,
-          nullOr(link.user_id), link.is_public ?? 0, link.review_status || 'pending',
-          nullOr(link.review_reason), nullOr(link.reviewed_by), toDatetime(link.reviewed_at),
-        ],
-      )
-      if (r.affectedRows > 0) linkCount++
+      const row = {
+        id: link.id,
+        title: link.title,
+        description: link.description || '',
+        url: link.url,
+        icon: link.icon || 'Circle',
+        tags: Array.isArray(link.tags) ? JSON.stringify(link.tags) : (link.tags || '[]'),
+        category_id: link.category_id,
+        sort_order: link.sort_order ?? 0,
+        user_id: nullOr(link.user_id),
+        is_public: link.is_public ?? 0,
+        review_status: link.review_status || 'pending',
+        review_reason: nullOr(link.review_reason),
+        reviewed_by: nullOr(link.reviewed_by),
+        reviewed_at: toDatetime(link.reviewed_at),
+      }
+      const affected = mode === 'replace'
+        ? await insert('nav_links', row)
+        : await upsert('nav_links', row, ['id'])
+      if (affected > 0) linkCount++
     }
 
     res.json({

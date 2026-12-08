@@ -288,9 +288,9 @@ router.post('/register', async (req, res) => {
 
       const [codes] = await pool.query(
         `SELECT * FROM verification_codes
-         WHERE email = ? AND type = 'register' AND used = 0 AND expires_at > NOW()
+         WHERE email = ? AND type = 'register' AND used = 0 AND expires_at > ?
          ORDER BY created_at DESC LIMIT 1`,
-        [umail],
+        [umail, new Date()],
       )
 
       if (codes.length === 0 || !safeCodeEqual(codes[0].code, code)) {
@@ -316,7 +316,7 @@ router.post('/register', async (req, res) => {
     // hide_nav_pref = 0: new users default to SHOWING default navigation
     const passwordHash = await hashPassword(password)
     const [result] = await pool.query(
-      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin, hide_nav_pref) VALUES (?, ?, ?, ?, ?, 0)`,
+      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin, hide_nav_pref) VALUES (?, ?, ?, ?, ?, 0) RETURNING id`,
       [uname, umail, passwordHash, isFirstUser ? 1 : 0, isFirstUser ? 1 : 0],
     )
 
@@ -478,9 +478,9 @@ router.post('/send-code', async (req, res) => {
     // Check cooldown (60s between sends)
     const [recent] = await pool.query(
       `SELECT created_at FROM verification_codes
-       WHERE email = ? AND type = 'register' AND created_at > DATE_SUB(NOW(), INTERVAL 60 SECOND)
+       WHERE email = ? AND type = 'register' AND created_at > ?
        ORDER BY created_at DESC LIMIT 1`,
-      [umail],
+      [umail, new Date(Date.now() - 60_000)],
     )
     if (recent.length > 0) {
       return res.status(429).json({ error: '发送过于频繁，请60秒后再试' })
@@ -499,8 +499,8 @@ router.post('/send-code', async (req, res) => {
 
     await pool.query(
       `INSERT INTO verification_codes (email, code, type, expires_at)
-       VALUES (?, ?, 'register', DATE_ADD(NOW(), INTERVAL 5 MINUTE))`,
-      [umail, code],
+       VALUES (?, ?, 'register', ?)`,
+      [umail, code, new Date(Date.now() + 5 * 60_000)],
     )
 
     res.json({ message: '验证码已发送', cooldown: 60 })
@@ -530,9 +530,9 @@ router.post('/send-reset-code', async (req, res) => {
     // Check cooldown first (always, before checking if email exists)
     const [recent] = await pool.query(
       `SELECT created_at FROM verification_codes
-       WHERE email = ? AND type = 'reset' AND created_at > DATE_SUB(NOW(), INTERVAL 60 SECOND)
+       WHERE email = ? AND type = 'reset' AND created_at > ?
        ORDER BY created_at DESC LIMIT 1`,
-      [umail],
+      [umail, new Date(Date.now() - 60_000)],
     )
     if (recent.length > 0) {
       // Still return success to avoid enumeration — just skip sending
@@ -558,8 +558,8 @@ router.post('/send-reset-code', async (req, res) => {
 
     await pool.query(
       `INSERT INTO verification_codes (email, code, type, expires_at)
-       VALUES (?, ?, 'reset', DATE_ADD(NOW(), INTERVAL 5 MINUTE))`,
-      [umail, code],
+       VALUES (?, ?, 'reset', ?)`,
+      [umail, code, new Date(Date.now() + 5 * 60_000)],
     )
 
     res.json({ message: '验证码已发送', cooldown: 60 })
@@ -598,9 +598,9 @@ router.post('/reset-password', async (req, res) => {
     // Verify code
     const [codes] = await pool.query(
       `SELECT * FROM verification_codes
-       WHERE email = ? AND type = 'reset' AND used = 0 AND expires_at > NOW()
+       WHERE email = ? AND type = 'reset' AND used = 0 AND expires_at > ?
        ORDER BY created_at DESC LIMIT 1`,
-      [umail],
+      [umail, new Date()],
     )
 
     if (codes.length === 0 || !safeCodeEqual(codes[0].code, code)) {

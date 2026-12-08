@@ -45,6 +45,22 @@ function loadEnvFile() {
 
 loadEnvFile()
 
+// ── 数据库类型（支持常见别名）──────────────────
+
+function resolveDbClient() {
+  const raw = (process.env.DB_CLIENT || process.env.DB_DIALECT || 'mysql').trim().toLowerCase()
+  const aliases = {
+    mariadb: 'mysql',
+    mysql2: 'mysql',
+    postgresql: 'postgres',
+    pg: 'postgres',
+    sqlite3: 'sqlite',
+  }
+  return aliases[raw] || raw
+}
+
+const DB_CLIENT = resolveDbClient()
+
 // ── 类型化配置 ────────────────────────────────
 
 export const config = {
@@ -75,13 +91,18 @@ export const config = {
   jwtSecret: process.env.JWT_SECRET || 'nax-jwt-secret-v2-7d2a9f1c',
   get isDefaultJwtSecret() { return !process.env.JWT_SECRET },
 
-  /** 数据库 */
+  /** 数据库（mysql | postgres | sqlite） */
   db: {
+    client: DB_CLIENT,
     host: process.env.DB_HOST || '127.0.0.1',
-    port: parseInt(process.env.DB_PORT || '3306', 10),
-    user: process.env.DB_USER || 'root',
+    port: parseInt(process.env.DB_PORT || (DB_CLIENT === 'postgres' ? '5432' : '3306'), 10),
+    user: process.env.DB_USER || (DB_CLIENT === 'postgres' ? 'postgres' : 'root'),
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'nax_nav',
+    /** SQLite 数据库文件路径（相对项目根目录或绝对路径） */
+    file: process.env.DB_FILE || 'data/nax.db',
+    /** 是否启用 TLS（MySQL / PostgreSQL 远程连接） */
+    ssl: (process.env.DB_SSL || 'false') === 'true',
   },
 
   /** SMTP 邮件 */

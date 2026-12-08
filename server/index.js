@@ -163,12 +163,18 @@ const HOST = process.env.BIND_HOST || '0.0.0.0'
 const NODE_ENV_SET = !!process.env.NODE_ENV  // explicitly set vs using default
 
 app.listen(PORT, HOST, () => {
+  const dbEngine = { mysql: 'MySQL', postgres: 'PostgreSQL', sqlite: 'SQLite' }[config.db.client] || config.db.client
+  const dbTarget = config.db.client === 'sqlite'
+    ? config.db.file
+    : `${config.db.host}:${config.db.port}/${config.db.database}`
+  const dbLine = `  ║  ${dbEngine} → ${dbTarget}`
+
   const lines = [
     ['', ''],
     ['  ╔══════════════════════════════════════════╗', ''],
     ['  ║  ⚡ NAX API Server                       ║', ''],
     [`  ║  http://${HOST}:${PORT}${' '.repeat(Math.max(0, 38 - String(PORT).length - HOST.length - 7))}║`, ''],
-    [`  ║  MySQL → ${config.db.database.padEnd(33)}║`, ''],
+    [`${dbLine.padEnd(44)}║`, ''],
     ['  ╚══════════════════════════════════════════╝', ''],
     ['', ''],
   ]

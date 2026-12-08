@@ -5,11 +5,10 @@
 -- 数据库名称由 init-db.js 根据 .env 中的 DB_NAME 动态创建。
 --
 -- 手动导入方式（数据库需已存在）:
---   mysql -u 用户名 -p 数据库名 < server/schema.sql
+--   mysql -u 用户名 -p 数据库名 < server/schema/mysql.sql
 -- ────────────────────────────────────────────────────────────
 -- 一键初始化（推荐）:
 --   npm run db:init
---   或先配置 .env 后运行部署脚本
 -- ============================================================
 
 -- ── 迁移追踪表 ──────────────────────────────────────
@@ -82,8 +81,8 @@ CREATE TABLE IF NOT EXISTS nav_links (
   is_public     TINYINT(1)    NOT NULL DEFAULT 0,
   review_status  ENUM('pending','approved','rejected','banned') NOT NULL DEFAULT 'pending',
   review_reason  VARCHAR(500)  DEFAULT NULL,
-  reviewed_by    INT UNSIGNED  DEFAULT NULL,
-  reviewed_at    DATETIME      DEFAULT NULL,
+  reviewed_by   INT UNSIGNED  DEFAULT NULL,
+  reviewed_at   DATETIME      DEFAULT NULL,
   created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_category (category_id),

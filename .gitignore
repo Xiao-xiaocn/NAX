@@ -16,6 +16,13 @@ _upload/
 .env.*
 !.env.example
 
+# 数据库（SQLite）
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
 # 编辑器 / IDE
 .vscode/
 .idea/
