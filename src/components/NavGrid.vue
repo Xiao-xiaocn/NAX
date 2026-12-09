@@ -188,23 +188,6 @@ const addLinkCategory = ref(null)
       </button>
     </div>
 
-    <!-- Search banner (shown when searching) -->
-    <div
-      v-if="isSearching"
-      class="flex items-center gap-2"
-    >
-      <span
-        class="w-1.5 h-4 rounded-full flex-shrink-0"
-        :style="{ backgroundColor: 'var(--accent)' }"
-      ></span>
-      <h2
-        class="text-xs font-black tracking-widest uppercase"
-        :style="{ color: 'var(--text-muted)' }"
-      >
-        "{{ query }}" 搜索结果 · {{ groupedFilteredLinks.reduce((s, g) => s + g.links.length, 0) }} 个链接
-      </h2>
-    </div>
-
     <!-- ═══ LOADING SKELETON (initial fetch, before any data arrives) ═══ -->
     <template v-if="isInitialLoading && !isSearching">
       <section v-for="skeleton in 3" :key="'sk-'+skeleton" class="space-y-4">

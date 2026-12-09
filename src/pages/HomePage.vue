@@ -7,6 +7,7 @@ import ClickRanking from '../components/ClickRanking.vue'
 const siteSettings = inject('siteSettings', null)
 const navData = inject('navLinks', null)
 const auth = inject('auth', null)
+const search = inject('search', null)
 
 const siteName = computed(() =>
   siteSettings?.siteName?.value || import.meta.env.VITE_SITE_NAME || '极客全栈导航站',
@@ -14,8 +15,15 @@ const siteName = computed(() =>
 const tagline = computed(() =>
   siteSettings?.siteTagline?.value || import.meta.env.VITE_SITE_TAGLINE || '开发者高效资源索引',
 )
-const categoryCount = computed(() => navData?.categories?.value?.length ?? 0)
-const linkCount = computed(() => navData?.navLinks?.value?.length ?? 0)
+// While searching, the hero stats follow the filtered results
+const categoryCount = computed(() => {
+  if (search?.isSearching?.value) return search.groupedFilteredLinks.value.length
+  return navData?.categories?.value?.length ?? 0
+})
+const linkCount = computed(() => {
+  if (search?.isSearching?.value) return search.filteredLinks.value.length
+  return navData?.navLinks?.value?.length ?? 0
+})
 
 // Skip the tagline when it duplicates the site name (common default)
 const heroDesc = computed(() => {
