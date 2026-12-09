@@ -20,43 +20,43 @@ function writeStorage(key, value) {
 export const THEME_META = [
   {
     id: 'apple', label: '苹果极简', mode: 'light', icon: 'Monitor',
-    preview: { bg: '#F5F5F7', card: '#FFFFFF', accent: '#0071E3' },
+    preview: { bg: '#F5F5F7', card: '#FFFFFF', accent: '#0071E3', radius: 12, font: "Inter, -apple-system, 'Segoe UI', sans-serif" },
   },
   {
     id: 'sakura', label: '樱花物语', mode: 'light', icon: 'Flower2',
-    preview: { bg: '#FBF3EE', card: '#FFFCFA', accent: '#C94F6D' },
+    preview: { bg: '#FBF3EE', card: '#FFFCFA', accent: '#C94F6D', radius: 10, font: "Georgia, 'Songti SC', serif" },
   },
   {
     id: 'mint', label: '薄荷清风', mode: 'light', icon: 'Leaf',
-    preview: { bg: '#F0F8F2', card: '#FFFFFF', accent: '#0F9D6E' },
+    preview: { bg: '#F0F8F2', card: '#FFFFFF', accent: '#0F9D6E', radius: 16, font: "'Avenir Next', 'PingFang SC', sans-serif" },
   },
   {
     id: 'glass-light', label: '玻璃光韵', mode: 'light', icon: 'Sparkles',
-    preview: { bg: '#FAF6F0', card: '#FFFFFF', accent: '#7C5CFC' },
+    preview: { bg: '#FAF6F0', card: '#FFFFFF', accent: '#7C5CFC', radius: 18, font: "Optima, 'PingFang SC', sans-serif" },
   },
   {
     id: 'brutal', label: '新残酷主义', mode: 'light', icon: 'Zap',
-    preview: { bg: '#FFF8E7', card: '#FFFFFF', accent: '#FF4D00' },
+    preview: { bg: '#FFF8E7', card: '#FFFFFF', accent: '#FF4D00', radius: 0, font: "'JetBrains Mono', monospace" },
   },
   {
     id: 'midnight', label: '午夜蓝调', mode: 'dark', icon: 'Cloud',
-    preview: { bg: '#0B0E1E', card: '#14203A', accent: '#6B9FFF' },
+    preview: { bg: '#0B0E1E', card: '#14203A', accent: '#6B9FFF', radius: 10, font: 'Inter, -apple-system, sans-serif' },
   },
   {
     id: 'obsidian', label: '暗黑钛金', mode: 'dark', icon: 'Moon',
-    preview: { bg: '#09090A', card: '#1C1B19', accent: '#C9A96A' },
+    preview: { bg: '#09090A', card: '#1C1B19', accent: '#C9A96A', radius: 4, font: "'Helvetica Neue', 'PingFang SC', sans-serif" },
   },
   {
     id: 'glass', label: '奢华玻璃', mode: 'dark', icon: 'Sparkles',
-    preview: { bg: '#030711', card: '#0E2A2A', accent: '#2DD4BF' },
+    preview: { bg: '#030711', card: '#0E2A2A', accent: '#2DD4BF', radius: 18, font: "Optima, 'PingFang SC', sans-serif" },
   },
   {
     id: 'cyberpunk', label: '赛博朋克', mode: 'dark', icon: 'Zap',
-    preview: { bg: '#07070A', card: '#101018', accent: '#FF2E88' },
+    preview: { bg: '#07070A', card: '#101018', accent: '#FF2E88', radius: 2, font: "'JetBrains Mono', monospace" },
   },
   {
     id: 'forest', label: '翡翠森林', mode: 'dark', icon: 'TreePine',
-    preview: { bg: '#050D08', card: '#0E2318', accent: '#34D399' },
+    preview: { bg: '#050D08', card: '#0E2318', accent: '#34D399', radius: 14, font: "'Avenir Next', 'PingFang SC', sans-serif" },
   },
 ]
 

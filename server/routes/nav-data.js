@@ -57,13 +57,29 @@ function visibilityRank(value) {
   return 0
 }
 
-async function ensureCategoryVisibility(categoryId, visibility, reviewStatus) {
-  const [cats] = await pool.query('SELECT is_public FROM categories WHERE id = ?', [categoryId])
-  if (cats.length === 0) return
-  if (visibilityRank(cats[0].is_public) >= visibilityRank(visibility)) return
+// ── A link can never be broader than its category ──
+// Effective scope = min(link scope, category scope)
+function clampVisibilityToCategory(linkVisibility, categoryVisibility) {
+  const link = normalizeVisibility(linkVisibility)
+  const cat = normalizeVisibility(categoryVisibility)
+  return visibilityRank(link) <= visibilityRank(cat) ? link : cat
+}
+
+// Narrow every existing link in the category to the category's new scope
+async function clampCategoryLinks(categoryId, categoryVisibility) {
+  const visibility = normalizeVisibility(categoryVisibility)
+  if (visibility === 1) return // widest scope — nothing to clamp
+  if (visibility === 2) {
+    await pool.query(
+      'UPDATE nav_links SET is_public = 2 WHERE category_id = ? AND is_public = 1',
+      [categoryId],
+    )
+    return
+  }
+  // Category turned private: force all links private, owned links auto-approved
   await pool.query(
-    'UPDATE categories SET is_public = ?, review_status = ?, review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?',
-    [visibility, reviewStatus, categoryId],
+    "UPDATE nav_links SET is_public = 0, review_status = 'approved', review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE category_id = ? AND is_public > 0",
+    [categoryId],
   )
 }
 
@@ -234,7 +250,18 @@ router.get('/data', optionalAuth, async (req, res) => {
       )
     }
 
-    res.json({ categories: visibleCategories, navLinks: links, customizationEnabled })
+    // A link's scope can never exceed its category's scope, and links in
+    // categories the viewer cannot see must not be returned at all.
+    const categoryScope = new Map(categories.map(c => [c.id, normalizeVisibility(c.is_public)]))
+    const allowedCategoryIds = new Set(visibleCategories.map(c => c.id))
+    const visibleLinks = links
+      .filter(l => allowedCategoryIds.has(l.category_id))
+      .map(l => ({
+        ...l,
+        is_public: clampVisibilityToCategory(l.is_public, categoryScope.get(l.category_id) ?? 0),
+      }))
+
+    res.json({ categories: visibleCategories, navLinks: visibleLinks, customizationEnabled })
   } catch (err) {
     console.error('[nav/data]', err)
     res.status(500).json({ error: '服务器内部错误' })
@@ -367,6 +394,11 @@ router.put('/categories/:id', requireAdmin, async (req, res) => {
       return res.status(404).json({ error: '分类不存在' })
     }
 
+    // A category's scope is the ceiling for every link inside it
+    if (is_public !== undefined) {
+      await clampCategoryLinks(id, normalizeVisibility(is_public))
+    }
+
     const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [id])
     res.json({ category: rows[0] })
   } catch (err) {
@@ -428,11 +460,12 @@ router.post('/links', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'URL 仅支持 http:// 或 https:// 协议' })
     }
 
-    // Verify category exists
-    const [cat] = await pool.query('SELECT id FROM categories WHERE id = ?', [category_id])
+    // Verify category exists and read its scope (links can't exceed it)
+    const [cat] = await pool.query('SELECT id, is_public FROM categories WHERE id = ?', [category_id])
     if (cat.length === 0) {
       return res.status(400).json({ error: '所属分类不存在' })
     }
+    const effectiveVisibility = clampVisibilityToCategory(visibility, cat[0].is_public)
 
     // Get max sort_order in this category
     const [maxRow] = await pool.query(
@@ -444,7 +477,7 @@ router.post('/links', requireAdmin, async (req, res) => {
     await pool.query(
       `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, is_public, review_status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved')`,
-      [id, title, description, url, icon, JSON.stringify(tags), category_id, sortOrder, visibility],
+      [id, title, description, url, icon, JSON.stringify(tags), category_id, sortOrder, effectiveVisibility],
     )
     const [rows] = await pool.query(
       `SELECT l.*, COALESCE(c.click_count, 0) AS click_count
@@ -528,6 +561,18 @@ router.put('/links/:id', requireAdmin, async (req, res) => {
     )
     if (result.affectedRows === 0) {
       return res.status(404).json({ error: '链接不存在' })
+    }
+
+    // A link can never be broader than its (possibly new) category
+    if (is_public !== undefined || category_id !== undefined) {
+      const [cur] = await pool.query('SELECT is_public, category_id FROM nav_links WHERE id = ?', [id])
+      if (cur.length > 0) {
+        const [curCat] = await pool.query('SELECT is_public FROM categories WHERE id = ?', [cur[0].category_id])
+        const clamped = clampVisibilityToCategory(cur[0].is_public, curCat[0]?.is_public ?? 0)
+        if (normalizeVisibility(cur[0].is_public) !== clamped) {
+          await pool.query('UPDATE nav_links SET is_public = ? WHERE id = ?', [clamped, id])
+        }
+      }
     }
 
     const [rows] = await pool.query(
@@ -706,6 +751,11 @@ router.put('/my/categories/:id', requireAuth, checkCustomization, async (req, re
       return res.status(404).json({ error: '分类不存在或无权操作' })
     }
 
+    // A category's scope is the ceiling for every link inside it
+    if (is_public !== undefined) {
+      await clampCategoryLinks(id, normalizeVisibility(is_public))
+    }
+
     const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [id])
     res.json({ category: rows[0] })
   } catch (err) {
@@ -774,11 +824,9 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
     }
 
     // Super admin creations are system defaults (user_id = NULL, pre-approved), no limits
-    // Private links (visibility 0) are auto-approved; shared links go to review
     // Non-super-admin IDs are auto-prefixed with u{userId}_ to avoid cross-user conflicts
     const isSuperAdmin = !!req.user.is_super_admin
     const actualUserId = isSuperAdmin ? null : req.user.id
-    const reviewStatus = isSuperAdmin ? 'approved' : (visibility > 0 ? 'pending' : 'approved')
     const actualId = isSuperAdmin ? id : `u${req.user.id}_${id}`
 
     if (!isSuperAdmin) {
@@ -808,7 +856,7 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
 
     // Verify category exists and is accessible
     const [cat] = await pool.query(
-      'SELECT id, user_id FROM categories WHERE id = ?',
+      'SELECT id, user_id, is_public FROM categories WHERE id = ?',
       [actualCategoryId],
     )
     if (cat.length === 0) {
@@ -819,6 +867,11 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
       return res.status(403).json({ error: '不能在其他用户的分类下创建链接' })
     }
 
+    // A link can never be broader than its category — clamp to the category scope
+    const effectiveVisibility = clampVisibilityToCategory(visibility, cat[0].is_public)
+    // Private links (visibility 0) are auto-approved; shared links go to review
+    const reviewStatus = isSuperAdmin ? 'approved' : (effectiveVisibility > 0 ? 'pending' : 'approved')
+
     const [maxRow] = await pool.query(
       'SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_sort FROM nav_links WHERE category_id = ?',
       [actualCategoryId],
@@ -828,14 +881,8 @@ router.post('/my/links', requireAuth, checkCustomization, async (req, res) => {
     await pool.query(
       `INSERT INTO nav_links (id, title, description, url, icon, tags, category_id, sort_order, user_id, is_public, review_status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [actualId, title, description, url, icon, JSON.stringify(tags), actualCategoryId, sortOrder, actualUserId, visibility, reviewStatus],
+      [actualId, title, description, url, icon, JSON.stringify(tags), actualCategoryId, sortOrder, actualUserId, effectiveVisibility, reviewStatus],
     )
-
-    // If link is shared, ensure category is at least as visible (skip review for super admin)
-    if (visibility > 0) {
-      const catStatus = isSuperAdmin ? 'approved' : 'pending'
-      await ensureCategoryVisibility(actualCategoryId, visibility, catStatus)
-    }
 
     const [rows] = await pool.query(
       `SELECT l.*, COALESCE(c.click_count, 0) AS click_count
@@ -993,26 +1040,34 @@ router.put('/my/links/:id', requireAuth, checkCustomization, async (req, res) =>
       return res.status(404).json({ error: '链接不存在或无权操作' })
     }
 
-    // ── Auto-share / auto-revert category based on link changes ──
+    // ── Enforce the category ceiling, then auto-revert the old category ──
     // Re-fetch current state after update to determine final visibility + category_id
     const [currentLink] = await pool.query('SELECT is_public, category_id FROM nav_links WHERE id = ?', [id])
-    const finalVisibility = currentLink.length > 0 ? normalizeVisibility(currentLink[0].is_public) : 0
+    let finalVisibility = currentLink.length > 0 ? normalizeVisibility(currentLink[0].is_public) : 0
     const finalCategoryId = currentLink.length > 0 ? currentLink[0].category_id : null
 
     if (finalCategoryId) {
+      // A link can never be broader than its category — clamp the stored value
+      const [finalCat] = await pool.query('SELECT is_public FROM categories WHERE id = ?', [finalCategoryId])
+      const clamped = clampVisibilityToCategory(finalVisibility, finalCat[0]?.is_public ?? 0)
+      if (clamped !== finalVisibility) {
+        await pool.query('UPDATE nav_links SET is_public = ? WHERE id = ?', [clamped, id])
+        if (clamped === 0) {
+          // Forced-private links are auto-approved (no review needed)
+          await pool.query(
+            "UPDATE nav_links SET review_status = 'approved', review_reason = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?",
+            [id],
+          )
+        }
+        finalVisibility = clamped
+      }
+
       // Category changed? → old category lost a link, new category gained one
       const categoryChanged = oldCategoryId !== finalCategoryId
 
-      // 1) Old category: revert to private if no shared links remain
+      // Old category: revert to private if no shared links remain
       if (oldVisibility > 0 && (finalVisibility === 0 || categoryChanged)) {
         await revertCategoryIfNoPublicLinks(oldCategoryId)
-      }
-
-      // 2) New category: raise visibility if link requires it
-      // Super admin & system links skip review
-      if (finalVisibility > 0) {
-        const catStatus = (req.user.is_super_admin || own[0].user_id === null) ? 'approved' : 'pending'
-        await ensureCategoryVisibility(finalCategoryId, finalVisibility, catStatus)
       }
     }
 

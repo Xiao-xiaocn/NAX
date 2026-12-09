@@ -2,9 +2,9 @@
 import { inject, ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   X, Settings, User, Palette, LogIn, LogOut, UserPlus,
-  Search, Check, EyeOff, Eye,
+  Search, Check, Eye,
   MousePointerClick, Clock, LayoutGrid,
-  Monitor, Sun, Moon, Smartphone,
+  Monitor, Sun, Moon, Smartphone, ShieldCheck,
 } from '@lucide/vue'
 import CustomSelect from './CustomSelect.vue'
 import { useSidebar } from '../composables/useSidebar'
@@ -16,13 +16,12 @@ const auth = inject('auth')
 const isLoggedIn = computed(() => auth.isLoggedIn.value)
 const siteSettings = inject('siteSettings', null)
 const registrationEnabled = computed(() => siteSettings?.registrationEnabled?.value !== false)
-const userCustomizationEnabled = computed(() => siteSettings?.userCustomizationEnabled?.value !== false)
 const {
   currentTheme, themes, themeMode, setThemeMode,
   lightTheme, darkTheme, setLightTheme, setDarkTheme,
 } = inject('theme')
 const { searchEngine, searchEngines, setSearchEngine } = inject('search')
-const { customizationEnabled, fetchNavData } = useNavData()
+const { fetchNavData } = useNavData()
 const { gridColsMobile, gridColsDesktop, setGridColsMobile, setGridColsDesktop } = useGridColumns()
 
 const searchEnabled = computed(() => siteSettings?.searchEnabled?.value !== false)
@@ -36,15 +35,19 @@ const modeOptions = [
 ]
 const searchEngineOptions = computed(() => searchEngines.map(e => ({ value: e.id, label: e.label })))
 
-const savingPrefs = ref(false)
+// Mini-preview tiles follow each theme's corner roundness
+function tileRadius(t) {
+  const r = Number(t?.preview?.radius ?? 8)
+  return `${Math.max(0, Math.round(r / 3))}px`
+}
 
-// Can user customize? Per-user override > global setting
-const canUserCustomize = computed(() => {
-  const override = auth.canCustomize?.value
-  if (override === 1) return true
-  if (override === 0) return false
-  return customizationEnabled.value
+// Avatar initial
+const avatarLetter = computed(() => {
+  const name = (auth.currentUser.value || '').trim()
+  return name ? name.charAt(0).toUpperCase() : '?'
 })
+
+const savingPrefs = ref(false)
 
 // Can user toggle hide-default-nav in preferences?
 // Gated by the global site switch AND the admin-granted hide_nav_permission.
@@ -56,7 +59,8 @@ const canToggleHideDefault = computed(() => {
 
 // Escape key to close
 function onKeydown(e) {
-  if (e.key === 'Escape' && showRightSidebar.value) {
+  const isEscape = e.key === 'Escape' || e.key === 'Esc' || e.keyCode === 27
+  if (isEscape && showRightSidebar.value) {
     closeRight()
   }
 }
@@ -75,10 +79,10 @@ async function toggleHideDefault() {
 }
 
 const hoverDelayOptions = [
-  { value: 200, label: '200ms — 即时' },
-  { value: 500, label: '500ms — 默认' },
-  { value: 1000, label: '1000ms — 稍慢' },
-  { value: 1500, label: '1500ms — 延迟' },
+  { value: 200, label: '200ms' },
+  { value: 500, label: '500ms' },
+  { value: 1000, label: '1s' },
+  { value: 1500, label: '1.5s' },
 ]
 
 async function toggleHoverEnabled() {
@@ -99,11 +103,12 @@ async function setHoverDelay(delay) {
 }
 
 onMounted(() => {
-  window.addEventListener('keydown', onKeydown)
+  // Capture phase: still fires when an input inside the panel is focused
+  document.addEventListener('keydown', onKeydown, true)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('keydown', onKeydown, true)
 })
 
 function handleLoginClick(tab) {
@@ -119,8 +124,7 @@ function handleLoginClick(tab) {
     <Transition name="sb-backdrop">
       <div
         v-if="showRightSidebar"
-        class="fixed inset-0 z-30"
-        style="background-color: rgba(0,0,0,0.45); backdrop-filter: blur(4px);"
+        class="fixed inset-0 z-30 sb-backdrop"
         @click="closeRight"
         aria-hidden="true"
       ></div>
@@ -130,515 +134,369 @@ function handleLoginClick(tab) {
     <Transition name="sb-panel">
       <aside
         v-if="showRightSidebar"
-        class="fixed right-0 top-0 bottom-0 z-40 w-[360px] max-w-[88vw] flex flex-col border-l shadow-2xl"
-        :style="{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-card)',
-          backdropFilter: 'blur(var(--card-blur, 0px)) saturate(var(--card-saturate, 1))',
-          WebkitBackdropFilter: 'blur(var(--card-blur, 0px)) saturate(var(--card-saturate, 1))',
-        }"
+        class="settings-panel fixed right-0 top-0 bottom-0 z-40 flex flex-col w-[382px] max-w-[92vw]"
         role="complementary"
-        aria-label="用户设置"
+        aria-label="偏好设置"
       >
+        <span class="panel-accent" aria-hidden="true"></span>
+
         <!-- Header -->
-        <div
-          class="flex items-center justify-between px-6 py-4 border-b shrink-0"
-          :style="{ borderColor: 'var(--border-card)' }"
-        >
-          <div class="flex items-center gap-2.5">
-            <Settings :size="16" :stroke-width="1.5" :color="'var(--accent)'" />
-            <h3
-              class="text-xs font-black tracking-widest uppercase"
-              :style="{ color: 'var(--text-primary)' }"
-            >
-              设置
-            </h3>
+        <div class="panel-head">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="head-badge">
+              <Settings :size="16" :stroke-width="1.7" />
+            </span>
+            <div class="min-w-0">
+              <h3 class="panel-title">偏好设置</h3>
+              <p class="panel-subtitle">个性化你的导航体验</p>
+            </div>
           </div>
           <button
             @click="closeRight"
             aria-label="关闭设置"
-            class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70"
-            :style="{ color: 'var(--text-muted)' }"
+            class="icon-btn"
           >
-            <X :size="16" :stroke-width="2" />
+            <X :size="15" :stroke-width="2" />
           </button>
         </div>
 
         <!-- Content -->
-        <div class="flex-1 overflow-y-auto py-5 px-6 space-y-8">
+        <div class="panel-body">
           <!-- ═══ Account Section ═══ -->
-          <section class="space-y-3.5">
-            <div class="flex items-center gap-2">
-              <User :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-              <h4
-                class="text-[11px] font-bold uppercase tracking-wider"
-                :style="{ color: 'var(--text-muted)' }"
-              >
-                账户
-              </h4>
+          <section class="p-section">
+            <div class="section-title">
+              <User :size="13" :stroke-width="1.7" />
+              <span>账户</span>
+              <i class="section-rule"></i>
             </div>
 
-            <!-- Logged in -->
-            <div
-              v-if="isLoggedIn"
-              class="p-4 rounded-[var(--radius-md)] border space-y-3.5"
-              :style="{
-                backgroundColor: 'var(--bg-secondary)',
-                borderColor: 'var(--border-card)',
-              }"
-            >
-              <div class="flex items-center gap-3">
-                <div
-                  class="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-                  :style="{ backgroundColor: 'var(--accent-soft)' }"
+            <div class="s-card">
+              <!-- Logged in -->
+              <template v-if="isLoggedIn">
+                <div class="flex items-center gap-3">
+                  <span class="avatar">{{ avatarLetter }}</span>
+                  <div class="min-w-0 flex-1">
+                    <p class="account-name truncate">{{ auth.currentUser.value }}</p>
+                    <p class="account-meta">
+                      <span class="online-dot"></span>
+                      已登录 · 偏好云端同步
+                    </p>
+                  </div>
+                </div>
+                <button
+                  @click="auth.logout"
+                  class="btn-ghost danger w-full"
                 >
-                  <User :size="18" :stroke-width="1.5" :color="'var(--accent)'" />
-                </div>
-                <div class="min-w-0">
-                  <p class="text-sm font-bold truncate" :style="{ color: 'var(--text-primary)' }">
-                    {{ auth.currentUser.value }}
-                  </p>
-                  <p class="text-[10px] uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-                    已登录
-                  </p>
-                </div>
-              </div>
-              <button
-                @click="auth.logout"
-                class="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] border cursor-pointer transition-all duration-200 select-none"
-                :style="{
-                  backgroundColor: 'transparent',
-                  color: 'var(--text-muted)',
-                  borderColor: 'var(--border-card)',
-                }"
-                @mouseenter="(e) => {
-                  e.target.style.backgroundColor = 'rgba(239,68,68,0.08)';
-                  e.target.style.color = '#EF4444';
-                  e.target.style.borderColor = 'rgba(239,68,68,0.25)';
-                }"
-                @mouseleave="(e) => {
-                  e.target.style.backgroundColor = 'transparent';
-                  e.target.style.color = 'var(--text-muted)';
-                  e.target.style.borderColor = 'var(--border-card)';
-                }"
-              >
-                <LogOut :size="13" :stroke-width="2" />
-                退出登录
-              </button>
-            </div>
+                  <LogOut :size="13" :stroke-width="2" />
+                  退出登录
+                </button>
+              </template>
 
-            <!-- Logged out -->
-            <div
-              v-else
-              class="p-4 rounded-[var(--radius-md)] border space-y-3.5"
-              :style="{
-                backgroundColor: 'var(--bg-secondary)',
-                borderColor: 'var(--border-card)',
-              }"
-            >
-              <p class="text-xs leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-                登录以同步偏好设置，或注册新账户。
-              </p>
-              <div class="flex gap-2.5">
-                <button
-                  @click="handleLoginClick"
-                  class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] cursor-pointer transition-all duration-200 select-none"
-                  :style="{
-                    background: 'var(--btn-primary-bg)',
-                    color: 'var(--btn-primary-text)',
-                  }"
-                  @mouseenter="(e) => { e.target.style.background = 'var(--btn-primary-hover)'; }"
-                  @mouseleave="(e) => { e.target.style.background = 'var(--btn-primary-bg)'; }"
-                >
-                  <LogIn :size="13" :stroke-width="2" />
-                  登录
-                </button>
-                <button
-                  v-if="registrationEnabled"
-                  @click="handleLoginClick('register')"
-                  class="flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold uppercase tracking-wider rounded-[var(--radius-md)] border cursor-pointer transition-all duration-200 select-none"
-                  :style="{
-                    backgroundColor: 'transparent',
-                    color: 'var(--text-secondary)',
-                    borderColor: 'var(--border-card)',
-                  }"
-                  @mouseenter="(e) => {
-                    e.target.style.backgroundColor = 'var(--btn-secondary-bg)';
-                    e.target.style.color = 'var(--text-primary)';
-                  }"
-                  @mouseleave="(e) => {
-                    e.target.style.backgroundColor = 'transparent';
-                    e.target.style.color = 'var(--text-secondary)';
-                  }"
-                >
-                  <UserPlus :size="13" :stroke-width="2" />
-                  注册
-                </button>
-              </div>
+              <!-- Logged out -->
+              <template v-else>
+                <p class="s-hint">
+                  登录后可同步主题、列数与悬停偏好，也可以注册一个全新的账户。
+                </p>
+                <div class="flex gap-2">
+                  <button
+                    @click="handleLoginClick"
+                    class="btn-primary flex-1"
+                  >
+                    <LogIn :size="13" :stroke-width="2" />
+                    登录
+                  </button>
+                  <button
+                    v-if="registrationEnabled"
+                    @click="handleLoginClick('register')"
+                    class="btn-outline flex-1"
+                  >
+                    <UserPlus :size="13" :stroke-width="2" />
+                    注册
+                  </button>
+                </div>
+              </template>
             </div>
           </section>
 
-          <!-- ═══ Display Section (logged-in users with customization or hide_default_nav) ═══ -->
-          <section v-if="isLoggedIn && canToggleHideDefault" class="space-y-3.5">
-            <div class="flex items-center gap-2">
-              <Eye :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-              <h4
-                class="text-[11px] font-bold uppercase tracking-wider"
-                :style="{ color: 'var(--text-muted)' }"
-              >
-                显示
-              </h4>
+          <!-- ═══ Display Section ═══ -->
+          <section v-if="isLoggedIn && canToggleHideDefault" class="p-section">
+            <div class="section-title">
+              <Eye :size="13" :stroke-width="1.7" />
+              <span>导航显示</span>
+              <i class="section-rule"></i>
             </div>
 
-            <div
-              class="p-4 rounded-[var(--radius-md)] border space-y-3.5"
-              :style="{
-                backgroundColor: 'var(--bg-secondary)',
-                borderColor: 'var(--border-card)',
-              }"
-            >
-              <p class="text-xs leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-                隐藏默认导航后，仅显示你自己创建的链接和分类。
-              </p>
-
+            <div class="s-card">
               <button
-                @click="toggleHideDefault"
+                class="switch-row"
+                role="switch"
+                :aria-checked="auth.hideDefaultNav.value"
                 :disabled="savingPrefs"
-                class="w-full flex items-center gap-3 px-4 py-3 text-sm font-semibold rounded-[var(--radius-md)] transition-all duration-200 cursor-pointer select-none border text-left"
-                :style="{
-                  backgroundColor: auth.hideDefaultNav.value ? 'var(--accent-soft)' : 'var(--bg-secondary)',
-                  color: auth.hideDefaultNav.value ? 'var(--accent)' : 'var(--text-secondary)',
-                  borderColor: auth.hideDefaultNav.value ? 'var(--accent)' : 'var(--border-card)',
-                }"
-                @mouseenter="(e) => {
-                  if (!auth.hideDefaultNav.value) {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
-                    e.currentTarget.style.color = 'var(--text-primary)';
-                  }
-                }"
-                @mouseleave="(e) => {
-                  if (!auth.hideDefaultNav.value) {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-secondary)';
-                    e.currentTarget.style.color = 'var(--text-secondary)';
-                  }
-                }"
+                @click="toggleHideDefault"
               >
-                <component :is="auth.hideDefaultNav.value ? EyeOff : Eye" :size="18" :stroke-width="1.5" class="shrink-0" />
-                <span class="truncate">{{ savingPrefs ? '保存中…' : (auth.hideDefaultNav.value ? '仅显示我的导航' : '显示全部导航') }}</span>
+                <span class="switch-copy">
+                  <span class="switch-label">
+                    {{ savingPrefs ? '保存中…' : (auth.hideDefaultNav.value ? '仅显示我的导航' : '显示全部导航') }}
+                  </span>
+                  <span class="switch-hint">
+                    {{ auth.hideDefaultNav.value ? '已隐藏系统默认分类与链接' : '包含系统默认与个人收藏' }}
+                  </span>
+                </span>
+                <span class="switch" :class="{ on: auth.hideDefaultNav.value }">
+                  <span class="switch-thumb"></span>
+                </span>
               </button>
             </div>
           </section>
 
-          <!-- ═══ Hover Tooltip Section (always visible when logged in) ═══ -->
-          <section v-if="isLoggedIn" class="space-y-3.5">
-            <div class="flex items-center gap-2">
-              <MousePointerClick :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-              <h4
-                class="text-[11px] font-bold uppercase tracking-wider"
-                :style="{ color: 'var(--text-muted)' }"
-              >
-                悬停提示
-              </h4>
+          <!-- ═══ Hover Tooltip Section ═══ -->
+          <section v-if="isLoggedIn" class="p-section">
+            <div class="section-title">
+              <MousePointerClick :size="13" :stroke-width="1.7" />
+              <span>悬停提示</span>
+              <i class="section-rule"></i>
             </div>
 
-            <div
-              class="p-4 rounded-[var(--radius-md)] border space-y-3.5"
-              :style="{
-                backgroundColor: 'var(--bg-secondary)',
-                borderColor: 'var(--border-card)',
-              }"
-            >
-              <p class="text-xs leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-                鼠标悬停在链接上时显示详细信息（描述、创建者、标签等）。
-              </p>
-
-              <!-- Enable/disable toggle -->
+            <div class="s-card">
               <button
+                class="switch-row"
+                role="switch"
+                :aria-checked="auth.hoverEnabled.value"
                 @click="toggleHoverEnabled"
-                class="w-full flex items-center gap-3 px-4 py-3 text-sm font-semibold rounded-[var(--radius-md)] transition-all duration-200 cursor-pointer select-none border text-left"
-                :style="{
-                  backgroundColor: auth.hoverEnabled.value ? 'var(--accent-soft)' : 'var(--bg-secondary)',
-                  color: auth.hoverEnabled.value ? 'var(--accent)' : 'var(--text-secondary)',
-                  borderColor: auth.hoverEnabled.value ? 'var(--accent)' : 'var(--border-card)',
-                }"
-                @mouseenter="(e) => {
-                  if (!auth.hoverEnabled.value) {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
-                    e.currentTarget.style.color = 'var(--text-primary)';
-                  }
-                }"
-                @mouseleave="(e) => {
-                  if (!auth.hoverEnabled.value) {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-secondary)';
-                    e.currentTarget.style.color = 'var(--text-secondary)';
-                  }
-                }"
               >
-                <component :is="auth.hoverEnabled.value ? MousePointerClick : EyeOff" :size="18" :stroke-width="1.5" class="shrink-0" />
-                <span class="truncate">{{ auth.hoverEnabled.value ? '悬停提示：开启' : '悬停提示：关闭' }}</span>
+                <span class="switch-copy">
+                  <span class="switch-label">悬停详情卡片</span>
+                  <span class="switch-hint">鼠标停留时显示描述、创建者与标签</span>
+                </span>
+                <span class="switch" :class="{ on: auth.hoverEnabled.value }">
+                  <span class="switch-thumb"></span>
+                </span>
               </button>
 
-              <!-- Delay selector -->
-              <div class="space-y-1.5">
+              <div class="s-divider"></div>
+
+              <div class="space-y-2">
                 <div class="flex items-center gap-1.5">
-                  <Clock :size="11" :stroke-width="1.5" :color="'var(--text-muted)'" />
-                  <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-                    显示延迟
-                  </span>
+                  <Clock :size="11" :stroke-width="1.7" class="text-[var(--text-muted)]" />
+                  <span class="field-label">触发延迟</span>
+                  <span class="field-value">{{ auth.hoverDelay.value }}ms</span>
                 </div>
-                <div class="space-y-1">
+                <div class="seg-grid seg-grid-4">
                   <button
                     v-for="opt in hoverDelayOptions"
                     :key="opt.value"
                     @click="setHoverDelay(opt.value)"
-                    class="w-full flex items-center gap-2 px-3 py-1.5 text-xs rounded-md transition-all duration-150 cursor-pointer select-none border text-left"
-                    :style="{
-                      backgroundColor: auth.hoverDelay.value === opt.value ? 'var(--accent-soft)' : 'transparent',
-                      color: auth.hoverDelay.value === opt.value ? 'var(--accent)' : 'var(--text-muted)',
-                      borderColor: auth.hoverDelay.value === opt.value ? 'var(--accent)' : 'transparent',
-                    }"
-                    @mouseenter="(e) => {
-                      if (auth.hoverDelay.value !== opt.value) {
-                        e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
-                      }
-                    }"
-                    @mouseleave="(e) => {
-                      if (auth.hoverDelay.value !== opt.value) {
-                        e.currentTarget.style.backgroundColor = 'transparent';
-                      }
-                    }"
+                    class="seg"
+                    :class="{ active: auth.hoverDelay.value === opt.value }"
                   >
-                    <span class="truncate">{{ opt.label }}</span>
-                    <Check
-                      v-if="auth.hoverDelay.value === opt.value"
-                      :size="12"
-                      :stroke-width="2.5"
-                      :color="'var(--accent)'"
-                      class="shrink-0 ml-auto"
-                    />
+                    {{ opt.label }}
+                  </button>
+                </div>
+                <p class="s-hint">数值越大，详情卡片出现得越从容。</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ═══ Grid Columns Section ═══ -->
+          <section class="p-section">
+            <div class="section-title">
+              <LayoutGrid :size="13" :stroke-width="1.7" />
+              <span>布局</span>
+              <i class="section-rule"></i>
+            </div>
+
+            <div class="s-card space-y-4">
+              <!-- Mobile -->
+              <div class="space-y-2">
+                <span class="field-label flex items-center gap-1.5">
+                  <Smartphone :size="11" :stroke-width="1.7" />
+                  移动端每行链接数
+                </span>
+                <div class="seg-grid seg-grid-3">
+                  <button
+                    v-for="opt in [
+                      { value: 0, label: '自动' },
+                      { value: 1, label: '1 列' },
+                      { value: 2, label: '2 列' },
+                    ]"
+                    :key="'m'+opt.value"
+                    @click="setGridColsMobile(opt.value)"
+                    class="seg"
+                    :class="{ active: gridColsMobile === opt.value }"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
+              </div>
+
+              <!-- Desktop -->
+              <div class="space-y-2">
+                <span class="field-label flex items-center gap-1.5">
+                  <Monitor :size="11" :stroke-width="1.7" />
+                  桌面端每行链接数
+                </span>
+                <div class="seg-grid seg-grid-6">
+                  <button
+                    v-for="opt in [
+                      { value: 0, label: '自动' },
+                      { value: 2, label: '2' },
+                      { value: 3, label: '3' },
+                      { value: 4, label: '4' },
+                      { value: 5, label: '5' },
+                      { value: 6, label: '6' },
+                    ]"
+                    :key="'d'+opt.value"
+                    @click="setGridColsDesktop(opt.value)"
+                    class="seg"
+                    :class="{ active: gridColsDesktop === opt.value }"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
+              </div>
+
+              <p class="s-hint">默认：移动端 2 列 · 桌面端自动</p>
+            </div>
+          </section>
+
+          <!-- ═══ Theme Section ═══ -->
+          <section class="p-section">
+            <div class="section-title">
+              <Palette :size="13" :stroke-width="1.7" />
+              <span>主题</span>
+              <i class="section-rule"></i>
+            </div>
+
+            <div class="s-card space-y-4">
+              <!-- Theme mode: follow system / light / dark -->
+              <div class="seg-grid seg-grid-3" role="radiogroup" aria-label="主题模式">
+                <button
+                  v-for="m in modeOptions"
+                  :key="m.value"
+                  @click="setThemeMode(m.value)"
+                  class="seg seg-with-icon"
+                  :class="{ active: themeMode === m.value }"
+                  role="radio"
+                  :aria-checked="themeMode === m.value"
+                >
+                  <component :is="m.icon" :size="12" :stroke-width="1.8" />
+                  {{ m.label }}
+                </button>
+              </div>
+
+              <!-- Light themes -->
+              <div class="space-y-2">
+                <p class="theme-group-label">浅色主题</p>
+                <div class="theme-grid">
+                  <button
+                    v-for="t in lightThemes"
+                    :key="t.id"
+                    @click="setLightTheme(t.id)"
+                    class="theme-card"
+                    :class="{ active: currentTheme === t.id, 'is-dark': t.mode === 'dark' }"
+                    :aria-pressed="currentTheme === t.id"
+                  >
+                    <span
+                      class="theme-thumb"
+                      :style="{
+                        backgroundColor: t.preview.bg,
+                        backgroundImage: `radial-gradient(120% 120% at 0% 0%, ${t.preview.accent}26 0%, transparent 62%)`,
+                        borderRadius: (t.preview.radius ?? 8) + 'px',
+                      }"
+                    >
+                      <span class="tt-side" :style="{ backgroundColor: t.preview.card, borderRadius: tileRadius(t) }"></span>
+                      <span class="tt-grid">
+                        <span
+                          v-for="n in 4"
+                          :key="n"
+                          class="tt-tile"
+                          :style="{ backgroundColor: t.preview.card, borderRadius: tileRadius(t) }"
+                        ></span>
+                      </span>
+                      <span class="tt-accent" :style="{ backgroundColor: t.preview.accent }"></span>
+                    </span>
+                    <span class="theme-meta">
+                      <span class="theme-name" :style="{ fontFamily: t.preview.font }">{{ t.label }}</span>
+                      <span v-if="currentTheme === t.id" class="theme-check">
+                        <Check :size="9" :stroke-width="3" />
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Dark themes -->
+              <div class="space-y-2">
+                <p class="theme-group-label">深色主题</p>
+                <div class="theme-grid">
+                  <button
+                    v-for="t in darkThemes"
+                    :key="t.id"
+                    @click="setDarkTheme(t.id)"
+                    class="theme-card"
+                    :class="{ active: currentTheme === t.id, 'is-dark': t.mode === 'dark' }"
+                    :aria-pressed="currentTheme === t.id"
+                  >
+                    <span
+                      class="theme-thumb"
+                      :style="{
+                        backgroundColor: t.preview.bg,
+                        backgroundImage: `radial-gradient(120% 120% at 0% 0%, ${t.preview.accent}26 0%, transparent 62%)`,
+                        borderRadius: (t.preview.radius ?? 8) + 'px',
+                      }"
+                    >
+                      <span class="tt-side" :style="{ backgroundColor: t.preview.card, borderRadius: tileRadius(t) }"></span>
+                      <span class="tt-grid">
+                        <span
+                          v-for="n in 4"
+                          :key="n"
+                          class="tt-tile"
+                          :style="{ backgroundColor: t.preview.card, borderRadius: tileRadius(t) }"
+                        ></span>
+                      </span>
+                      <span class="tt-accent" :style="{ backgroundColor: t.preview.accent }"></span>
+                    </span>
+                    <span class="theme-meta">
+                      <span class="theme-name" :style="{ fontFamily: t.preview.font }">{{ t.label }}</span>
+                      <span v-if="currentTheme === t.id" class="theme-check">
+                        <Check :size="9" :stroke-width="3" />
+                      </span>
+                    </span>
                   </button>
                 </div>
               </div>
             </div>
           </section>
 
-          <!-- ═══ Grid Columns Section ═══ -->
-          <section class="space-y-3.5">
-            <div class="flex items-center gap-2">
-              <LayoutGrid :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-              <h4
-                class="text-[11px] font-bold uppercase tracking-wider"
-                :style="{ color: 'var(--text-muted)' }"
-              >
-                每行链接数
-              </h4>
-            </div>
-
-            <!-- Mobile -->
-            <div class="space-y-1.5">
-              <span class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-                <Smartphone :size="11" :stroke-width="1.5" />
-                移动端
-              </span>
-              <div class="flex gap-1.5">
-                <button
-                  v-for="opt in [
-                    { value: 0, label: '自动' },
-                    { value: 1, label: '1' },
-                    { value: 2, label: '2' },
-                  ]"
-                  :key="'m'+opt.value"
-                  @click="setGridColsMobile(opt.value)"
-                  class="flex-1 px-2 py-1.5 text-xs font-bold rounded-lg border cursor-pointer transition-all duration-200 select-none text-center"
-                  :style="{
-                    backgroundColor: gridColsMobile === opt.value ? 'var(--accent-soft)' : 'var(--bg-secondary)',
-                    color: gridColsMobile === opt.value ? 'var(--accent)' : 'var(--text-muted)',
-                    borderColor: gridColsMobile === opt.value ? 'var(--accent)' : 'var(--border-card)',
-                  }"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
-            </div>
-
-            <!-- Desktop -->
-            <div class="space-y-1.5">
-              <span class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-                <Monitor :size="11" :stroke-width="1.5" />
-                桌面端
-              </span>
-              <div class="flex gap-1.5">
-                <button
-                  v-for="opt in [
-                    { value: 0, label: '自动' },
-                    { value: 2, label: '2' },
-                    { value: 3, label: '3' },
-                    { value: 4, label: '4' },
-                    { value: 5, label: '5' },
-                    { value: 6, label: '6' },
-                  ]"
-                  :key="'d'+opt.value"
-                  @click="setGridColsDesktop(opt.value)"
-                  class="flex-1 px-2 py-1.5 text-xs font-bold rounded-lg border cursor-pointer transition-all duration-200 select-none text-center"
-                  :style="{
-                    backgroundColor: gridColsDesktop === opt.value ? 'var(--accent-soft)' : 'var(--bg-secondary)',
-                    color: gridColsDesktop === opt.value ? 'var(--accent)' : 'var(--text-muted)',
-                    borderColor: gridColsDesktop === opt.value ? 'var(--accent)' : 'var(--border-card)',
-                  }"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
-            </div>
-
-            <p class="text-[10px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-              默认：移动端2列 · 桌面端自动
-            </p>
-          </section>
-
-          <!-- ═══ Theme Section ═══ -->
-          <section class="space-y-3.5">
-            <div class="flex items-center gap-2">
-              <Palette :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-              <h4
-                class="text-[11px] font-bold uppercase tracking-wider"
-                :style="{ color: 'var(--text-muted)' }"
-              >
-                主题
-              </h4>
-            </div>
-
-            <!-- Theme mode: follow system / light / dark -->
-            <div
-              class="grid grid-cols-3 gap-1 p-1 rounded-xl"
-              :style="{ backgroundColor: 'var(--bg-badge)' }"
-              role="radiogroup"
-              aria-label="主题模式"
-            >
-              <button
-                v-for="m in modeOptions"
-                :key="m.value"
-                @click="setThemeMode(m.value)"
-                class="flex items-center justify-center gap-1.5 px-2 py-2 text-[11px] font-bold rounded-lg cursor-pointer select-none transition-all duration-200"
-                :style="themeMode === m.value
-                  ? { backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', boxShadow: 'var(--shadow-card)' }
-                  : { color: 'var(--text-muted)' }"
-                :aria-pressed="themeMode === m.value"
-              >
-                <component :is="m.icon" :size="12" :stroke-width="1.8" />
-                {{ m.label }}
-              </button>
-            </div>
-
-            <!-- Light theme preference -->
-            <div class="space-y-2">
-              <p class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">浅色主题</p>
-              <div class="grid grid-cols-2 gap-2">
-                <button
-                  v-for="t in lightThemes"
-                  :key="t.id"
-                  @click="setLightTheme(t.id)"
-                  class="relative flex flex-col gap-1.5 p-2.5 rounded-xl border text-left cursor-pointer transition-all duration-200"
-                  :style="{
-                    backgroundColor: lightTheme === t.id ? 'var(--accent-soft)' : 'var(--bg-input)',
-                    borderColor: lightTheme === t.id ? 'var(--accent)' : 'var(--border-card)',
-                  }"
-                  :aria-pressed="lightTheme === t.id"
-                >
-                  <div class="flex items-center gap-1">
-                    <span
-                      v-for="(c, i) in [t.preview.bg, t.preview.card, t.preview.accent]"
-                      :key="i"
-                      class="w-2.5 h-2.5 rounded-full border"
-                      :style="{ backgroundColor: c, borderColor: 'var(--border-card)' }"
-                    ></span>
-                  </div>
-                  <span
-                    class="text-[11px] font-bold leading-tight"
-                    :style="{ color: lightTheme === t.id ? 'var(--accent)' : 'var(--text-primary)' }"
-                  >{{ t.label }}</span>
-                  <span
-                    v-if="currentTheme === t.id"
-                    class="absolute top-2 right-2 w-1.5 h-1.5 rounded-full"
-                    :style="{ backgroundColor: 'var(--accent)' }"
-                    title="使用中"
-                  ></span>
-                </button>
-              </div>
-            </div>
-
-            <!-- Dark theme preference -->
-            <div class="space-y-2">
-              <p class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">深色主题</p>
-              <div class="grid grid-cols-2 gap-2">
-                <button
-                  v-for="t in darkThemes"
-                  :key="t.id"
-                  @click="setDarkTheme(t.id)"
-                  class="relative flex flex-col gap-1.5 p-2.5 rounded-xl border text-left cursor-pointer transition-all duration-200"
-                  :style="{
-                    backgroundColor: darkTheme === t.id ? 'var(--accent-soft)' : 'var(--bg-input)',
-                    borderColor: darkTheme === t.id ? 'var(--accent)' : 'var(--border-card)',
-                  }"
-                  :aria-pressed="darkTheme === t.id"
-                >
-                  <div class="flex items-center gap-1">
-                    <span
-                      v-for="(c, i) in [t.preview.bg, t.preview.card, t.preview.accent]"
-                      :key="i"
-                      class="w-2.5 h-2.5 rounded-full border"
-                      :style="{ backgroundColor: c, borderColor: 'var(--border-card)' }"
-                    ></span>
-                  </div>
-                  <span
-                    class="text-[11px] font-bold leading-tight"
-                    :style="{ color: darkTheme === t.id ? 'var(--accent)' : 'var(--text-primary)' }"
-                  >{{ t.label }}</span>
-                  <span
-                    v-if="currentTheme === t.id"
-                    class="absolute top-2 right-2 w-1.5 h-1.5 rounded-full"
-                    :style="{ backgroundColor: 'var(--accent)' }"
-                    title="使用中"
-                  ></span>
-                </button>
-              </div>
-            </div>
-          </section>
-
           <!-- ═══ Search Engine Section ═══ -->
-          <section v-if="searchEnabled" class="space-y-3.5">
-            <div class="flex items-center gap-2">
-              <Search :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-              <h4
-                class="text-[11px] font-bold uppercase tracking-wider"
-                :style="{ color: 'var(--text-muted)' }"
-              >
-                默认搜索引擎
-              </h4>
+          <section v-if="searchEnabled" class="p-section">
+            <div class="section-title">
+              <Search :size="13" :stroke-width="1.7" />
+              <span>搜索</span>
+              <i class="section-rule"></i>
             </div>
 
-            <p class="text-[11px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-              在搜索框中按 <strong style="color: var(--text-primary)">Enter</strong> 将使用所选引擎搜索
-            </p>
-
-            <!-- Search engine dropdown -->
-            <CustomSelect
-              :model-value="searchEngine"
-              :options="searchEngineOptions"
-              placeholder="选择搜索引擎"
-              @change="setSearchEngine"
-            />
+            <div class="s-card space-y-3">
+              <p class="s-hint">
+                在搜索框中按 <strong class="text-[var(--text-secondary)]">Enter</strong> 将使用所选引擎搜索。
+              </p>
+              <CustomSelect
+                :model-value="searchEngine"
+                :options="searchEngineOptions"
+                placeholder="选择搜索引擎"
+                @change="setSearchEngine"
+              />
+            </div>
           </section>
         </div>
 
         <!-- Footer -->
-        <div
-          class="px-6 py-3 border-t shrink-0"
-          :style="{ borderColor: 'var(--border-card)' }"
-        >
-          <p class="text-[10px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-            设置自动保存 · Esc 关闭
-          </p>
+        <div class="panel-foot">
+          <span class="flex items-center gap-1.5">
+            <ShieldCheck :size="12" :stroke-width="1.7" />
+            设置自动保存
+          </span>
+          <span class="foot-kbd">Esc 关闭</span>
         </div>
       </aside>
     </Transition>
@@ -646,7 +504,558 @@ function handleLoginClick(tab) {
 </template>
 
 <style scoped>
-/* ── Backdrop fade ── */
+/* ── Backdrop ── */
+.sb-backdrop {
+  background-color: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+/* ── Panel shell ── */
+.settings-panel {
+  background-color: var(--bg-card);
+  border-left: 1px solid var(--border-card);
+  box-shadow: -24px 0 64px rgba(0, 0, 0, 0.20);
+  backdrop-filter: blur(calc(var(--card-blur, 0px) + 14px)) saturate(var(--card-saturate, 1));
+  -webkit-backdrop-filter: blur(calc(var(--card-blur, 0px) + 14px)) saturate(var(--card-saturate, 1));
+  overflow: hidden;
+}
+
+@media (min-width: 640px) {
+  .settings-panel {
+    top: 12px;
+    right: 12px;
+    bottom: 12px;
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-xl);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.28), 0 2px 10px rgba(0, 0, 0, 0.10);
+  }
+}
+
+.panel-accent {
+  position: absolute;
+  top: 0;
+  left: 28px;
+  right: 28px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* ── Header ── */
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 18px 20px 16px;
+  border-bottom: 1px solid var(--border-card);
+  background-color: var(--bg-overlay);
+  backdrop-filter: blur(16px) saturate(var(--card-saturate, 1));
+  -webkit-backdrop-filter: blur(16px) saturate(var(--card-saturate, 1));
+}
+
+.head-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: calc(var(--radius-md) - 1px);
+  color: var(--accent);
+  background-color: var(--accent-soft);
+  border: 1px solid var(--border-card);
+}
+
+.panel-title {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.panel-subtitle {
+  margin-top: 1px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.icon-btn:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-badge);
+  border-color: var(--border-card);
+}
+
+/* ── Body ── */
+.panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.p-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: sectionIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.p-section:nth-child(2) { animation-delay: 40ms; }
+.p-section:nth-child(3) { animation-delay: 80ms; }
+.p-section:nth-child(4) { animation-delay: 110ms; }
+.p-section:nth-child(5) { animation-delay: 140ms; }
+.p-section:nth-child(6) { animation-delay: 170ms; }
+
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 2px;
+  color: var(--text-muted);
+}
+
+.section-title span {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.section-rule {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--border-card), transparent);
+}
+
+/* ── Cards ── */
+.s-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-card);
+  background-color: var(--bg-secondary);
+}
+
+.s-divider {
+  height: 1px;
+  background-color: var(--border-card);
+}
+
+.s-hint {
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--text-muted);
+}
+
+.field-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.field-value {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+/* ── Account ── */
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-inverse);
+  background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+  box-shadow: 0 4px 14px var(--accent-glow);
+}
+
+.account-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.account-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+
+.online-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.14);
+}
+
+/* ── Buttons ── */
+.btn-primary,
+.btn-outline,
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  user-select: none;
+  transition: opacity 0.18s ease, background-color 0.18s ease,
+    color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.btn-primary {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  box-shadow: var(--shadow-card);
+}
+
+.btn-primary:hover {
+  opacity: 0.9;
+  box-shadow: var(--shadow-card-hover);
+}
+
+.btn-outline {
+  background-color: transparent;
+  color: var(--text-secondary);
+  border-color: var(--border-input);
+}
+
+.btn-outline:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-card-hover);
+}
+
+.btn-ghost {
+  background-color: transparent;
+  color: var(--text-muted);
+  border-color: var(--border-card);
+}
+
+.btn-ghost.danger:hover {
+  color: #ef4444;
+  background-color: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.26);
+}
+
+/* ── Switch rows ── */
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.switch-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.switch-hint {
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 1px solid var(--border-input);
+  background-color: var(--bg-badge);
+  transition: background-color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--bg-card);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease;
+}
+
+.switch.on {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.switch.on .switch-thumb {
+  transform: translateX(16px);
+  background-color: #ffffff;
+}
+
+/* ── Segmented controls ── */
+.seg-grid {
+  display: grid;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-card);
+  background-color: var(--bg-badge);
+}
+
+.seg-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seg-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.seg-grid-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+.seg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 4px;
+  border-radius: calc(var(--radius-sm) - 1px);
+  border: 1px solid transparent;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: color 0.18s ease, background-color 0.18s ease,
+    border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.seg:hover {
+  color: var(--text-primary);
+}
+
+.seg.active {
+  color: var(--accent);
+  background-color: var(--bg-card);
+  border-color: var(--border-card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.10);
+}
+
+.seg-with-icon {
+  padding: 8px 4px;
+}
+
+/* ── Theme picker ── */
+.theme-group-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 8px;
+}
+
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-thumb {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  height: 46px;
+  padding: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.theme-card.is-dark .theme-thumb {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.theme-card:hover .theme-thumb {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+}
+
+.theme-card.active .theme-thumb {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.theme-card.active:hover .theme-thumb {
+  box-shadow: 0 0 0 2px var(--accent), 0 4px 12px rgba(0, 0, 0, 0.14);
+}
+
+/* Mini page: side rail + 2×2 link cards + accent pill */
+.tt-side {
+  width: 20%;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+.tt-grid {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 3px;
+}
+
+.tt-tile {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+.theme-card.is-dark .tt-side,
+.theme-card.is-dark .tt-tile {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.tt-accent {
+  position: absolute;
+  right: 7px;
+  bottom: 5px;
+  width: 14px;
+  height: 3px;
+  border-radius: 9999px;
+}
+
+.theme-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 1px;
+}
+
+.theme-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.theme-card.active .theme-name {
+  color: var(--accent);
+}
+
+.theme-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  color: var(--text-inverse);
+  background-color: var(--accent);
+}
+
+/* ── Footer ── */
+.panel-foot {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-card);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  background-color: var(--bg-overlay);
+}
+
+.foot-kbd {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--kbd-border);
+  background-color: var(--kbd-bg);
+  color: var(--kbd-text);
+  font-family: var(--font-body);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+@keyframes sectionIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ── Transitions ── */
 .sb-backdrop-enter-active,
 .sb-backdrop-leave-active {
   transition: opacity 0.3s ease;
@@ -656,17 +1065,21 @@ function handleLoginClick(tab) {
   opacity: 0;
 }
 
-/* ── Panel slide ── */
 .sb-panel-enter-active {
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
 }
 .sb-panel-leave-active {
-  transition: transform 0.22s ease-in;
+  transition: transform 0.24s ease-in, opacity 0.2s ease-in;
 }
-.sb-panel-enter-from {
-  transform: translateX(100%);
-}
+.sb-panel-enter-from,
 .sb-panel-leave-to {
-  transform: translateX(100%);
+  transform: translateX(calc(100% + 16px));
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p-section {
+    animation: none;
+  }
 }
 </style>

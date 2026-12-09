@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { AlertTriangle, Info, CheckCircle2, X, Keyboard } from '@lucide/vue'
 
 const props = defineProps({
@@ -37,6 +37,18 @@ const typeConfig = {
 }
 
 const current = typeConfig[props.type] || typeConfig.warning
+
+// Esc cancels the dialog (capture phase)
+function onEscapeKey(e) {
+  if (!props.visible) return
+  if (e.key !== 'Escape' && e.key !== 'Esc' && e.keyCode !== 27) return
+  if (props.loading) return
+  emit('cancel')
+  emit('close')
+}
+
+onMounted(() => document.addEventListener('keydown', onEscapeKey, true))
+onUnmounted(() => document.removeEventListener('keydown', onEscapeKey, true))
 
 function handleConfirm() {
   if (!canConfirm.value) return

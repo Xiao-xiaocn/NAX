@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, computed, onMounted, inject } from 'vue'
+import { ref, watch, computed, onMounted, onUnmounted, inject } from 'vue'
 import { X, Hash, Loader2 } from '@lucide/vue'
 import CustomSelect from '../CustomSelect.vue'
 import {
@@ -64,10 +64,65 @@ const visibilityOptions = [
   { value: 1, label: '所有人可见', hint: '未登录访客也能看到', icon: Globe },
 ]
 
+// ── Visibility is capped by the selected category's scope ──
+// 0=private (narrowest) · 2=login-only · 1=public (widest)
+const visibilityRank = (v) => {
+  const n = Number(v) || 0
+  if (n === 1) return 2
+  if (n === 2) return 1
+  return 0
+}
+
+const visibilityLabelMap = { 0: '仅自己', 2: '登录可见', 1: '所有人可见' }
+
+const selectedCategory = computed(() =>
+  props.categories.find(c => c.id === categoryId.value) || null
+)
+
+// Categories from static fallback data carry no is_public — treat as unrestricted
+const categoryVisibility = computed(() => {
+  const cat = selectedCategory.value
+  if (!cat) return null
+  if (cat.is_public === undefined || cat.is_public === null) return 1
+  const v = Number(cat.is_public)
+  return v === 1 || v === 2 ? v : 0
+})
+
+const categoryVisibilityLabel = computed(() =>
+  categoryVisibility.value === null ? '' : (visibilityLabelMap[categoryVisibility.value] || '仅自己')
+)
+
+const scopedVisibilityOptions = computed(() =>
+  visibilityOptions.map(opt => ({
+    ...opt,
+    disabled: categoryVisibility.value !== null
+      && visibilityRank(opt.value) > visibilityRank(categoryVisibility.value),
+  }))
+)
+
+// Pull the chosen visibility back inside the category's scope
+function clampVisibility() {
+  if (categoryVisibility.value === null) return
+  if (visibilityRank(visibility.value) > visibilityRank(categoryVisibility.value)) {
+    visibility.value = categoryVisibility.value
+  }
+}
+
+watch(categoryId, clampVisibility)
+
 // ── AI Autocomplete ────────────────────────────
 const aiLoading = ref(false)
 const aiAutocompleteEnabled = ref(false)
 const aiError = ref('')
+
+// Esc closes the dialog (capture phase: wins over inner widgets)
+function onEscapeKey(e) {
+  if (e.key !== 'Escape' && e.key !== 'Esc' && e.keyCode !== 27) return
+  if (!saving.value) emit('close')
+}
+
+onMounted(() => document.addEventListener('keydown', onEscapeKey, true))
+onUnmounted(() => document.removeEventListener('keydown', onEscapeKey, true))
 
 onMounted(async () => {
   try {
@@ -197,6 +252,8 @@ watch(() => props.link, (link) => {
     categoryId.value = link.category_id || link.category || ''
     const v = Number(link.is_public)
     visibility.value = v === 1 || v === 2 ? v : 0
+    // Legacy data may sit above the category's scope — show the effective value
+    clampVisibility()
   } else {
     // New link — reset, auto-select category from homepage context
     iconManuallySet.value = false
@@ -351,15 +408,17 @@ async function handleSubmit() {
             <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">可见范围</label>
             <div class="space-y-1.5">
               <label
-                v-for="opt in visibilityOptions"
+                v-for="opt in scopedVisibilityOptions"
                 :key="opt.value"
-                class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
+                class="flex items-center gap-3 p-2.5 rounded-lg border transition-all duration-150"
+                :class="opt.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'"
+                :title="opt.disabled ? '该选项超出所属分类的可见范围' : ''"
                 :style="{
                   backgroundColor: visibility === opt.value ? 'var(--accent-soft)' : 'var(--bg-input)',
                   borderColor: visibility === opt.value ? 'var(--accent)' : 'var(--border-input)',
                 }"
               >
-                <input v-model="visibility" :value="opt.value" type="radio" class="radio-accent" />
+                <input v-model="visibility" :value="opt.value" type="radio" class="radio-accent" :disabled="opt.disabled" />
                 <component
                   :is="opt.icon"
                   :size="13"
@@ -375,8 +434,16 @@ async function handleSubmit() {
                   class="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0"
                   :style="{ backgroundColor: 'var(--accent)', color: '#FFFFFF' }"
                 >已选择</span>
+                <span
+                  v-else-if="opt.disabled"
+                  class="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0"
+                  :style="{ backgroundColor: 'var(--bg-badge)', color: 'var(--text-muted)' }"
+                >分类限制</span>
               </label>
             </div>
+            <p v-if="categoryVisibility !== null" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
+              所属分类的上限为「{{ categoryVisibilityLabel }}」，链接可见范围不能超过该范围。
+            </p>
             <p v-if="visibility > 0" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
               发布后需管理员审核，审核通过前仅自己可见。
             </p>

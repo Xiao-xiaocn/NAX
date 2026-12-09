@@ -394,35 +394,11 @@ onUnmounted(() => {
     target="_blank"
     rel="noopener noreferrer"
     :aria-label="`打开 ${link.title} — ${link.description}`"
-    class="group relative block p-3 sm:p-5 transition-all duration-300 cursor-pointer border select-none"
-    :style="{
-      backgroundColor: 'var(--bg-card)',
-      borderColor: 'var(--border-card)',
-      borderRadius: 'var(--radius-lg)',
-      boxShadow: 'var(--shadow-card)',
-      backdropFilter: 'blur(var(--card-blur, 0px)) saturate(var(--card-saturate, 1))',
-      WebkitBackdropFilter: 'blur(var(--card-blur, 0px)) saturate(var(--card-saturate, 1))',
-    }"
+    class="nav-card group relative block p-3 sm:p-5 cursor-pointer border select-none"
     @click="handleClick"
     @contextmenu="handleContextMenu"
-    @mouseenter="(e) => {
-      e.currentTarget.style.backgroundColor = 'var(--bg-card-hover)';
-      e.currentTarget.style.boxShadow = 'var(--shadow-card-hover)';
-      e.currentTarget.style.transform = 'translateY(-2px)';
-      handleMouseEnter(e);
-    }"
-    @mouseleave="(e) => {
-      e.currentTarget.style.backgroundColor = 'var(--bg-card)';
-      e.currentTarget.style.boxShadow = 'var(--shadow-card)';
-      e.currentTarget.style.transform = 'translateY(0)';
-      handleMouseLeave();
-    }"
-    @mousedown="(e) => {
-      e.currentTarget.style.transform = 'scale(0.985)';
-    }"
-    @mouseup="(e) => {
-      e.currentTarget.style.transform = 'translateY(-2px)';
-    }"
+    @mouseenter="handleMouseEnter"
+    @mouseleave="handleMouseLeave"
   >
     <!-- Edit overlay (edit mode, always visible when user owns link) -->
     <div
@@ -451,7 +427,7 @@ onUnmounted(() => {
     <div class="flex items-center gap-3 sm:gap-4">
       <!-- Icon container -->
       <div
-        class="w-9 h-9 sm:w-11 sm:h-11 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 transition-colors duration-300"
+        class="nav-icon w-9 h-9 sm:w-11 sm:h-11 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0"
         :style="{
           backgroundColor: 'var(--bg-badge)',
           borderColor: 'var(--border-card)',
@@ -818,6 +794,55 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* ── Card shell ── */
+.nav-card {
+  background-color: var(--bg-card);
+  border-color: var(--border-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(var(--card-blur, 0px)) saturate(var(--card-saturate, 1));
+  -webkit-backdrop-filter: blur(var(--card-blur, 0px)) saturate(var(--card-saturate, 1));
+  transition: background-color 0.3s ease, border-color 0.3s ease,
+    box-shadow 0.3s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-card:hover {
+  background-color: var(--bg-card-hover);
+  border-color: var(--accent-glow);
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-2px);
+}
+
+.nav-card:active {
+  transform: translateY(0) scale(0.99);
+}
+
+/* soft accent sheen sweeping in on hover */
+.nav-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(140px 90px at 88% -12%, var(--accent-glow), transparent 72%);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.nav-card:hover::after {
+  opacity: 1;
+}
+
+.nav-icon {
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.3s ease, background-color 0.3s ease;
+}
+
+.nav-card:hover .nav-icon {
+  transform: scale(1.05);
+  border-color: var(--accent-soft);
+}
+
 /* Tooltip transition — only animate opacity since position is handled by inline style */
 .tooltip-enter-active {
   transition: opacity 0.2s ease;

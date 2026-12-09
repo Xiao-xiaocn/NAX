@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
 import { X, Hash } from '@lucide/vue'
 import {
   Brain, GitFork, Component, Palette, Cloud,
@@ -65,6 +65,15 @@ watch(() => props.category, (cat) => {
     visibility.value = v === 1 || v === 2 ? v : 0
   }
 }, { immediate: true })
+
+// Esc closes the dialog (capture phase)
+function onEscapeKey(e) {
+  if (e.key !== 'Escape' && e.key !== 'Esc' && e.keyCode !== 27) return
+  if (!saving.value) emit('close')
+}
+
+onMounted(() => document.addEventListener('keydown', onEscapeKey, true))
+onUnmounted(() => document.removeEventListener('keydown', onEscapeKey, true))
 
 function validate() {
   if (!id.value.trim()) { error.value = '请输入分类 ID'; return false }
@@ -194,6 +203,9 @@ function handleClose() {
                 >已选择</span>
               </label>
             </div>
+            <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
+              分类的可见范围是其中所有链接的上限，调低后超出范围的链接会自动收窄。
+            </p>
             <p v-if="visibility > 0" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
               发布后需管理员审核，审核通过前仅自己可见。
             </p>

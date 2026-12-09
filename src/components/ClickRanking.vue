@@ -85,23 +85,20 @@ onMounted(async () => {
     class="space-y-4 scroll-mt-6"
   >
     <!-- Category header (same style as normal categories) -->
-    <div class="flex items-center gap-2.5">
-      <TrendingUp
-        :size="16"
-        :stroke-width="1.5"
-        class="shrink-0"
-        style="color: var(--accent)"
-      />
-      <h2
-        class="text-sm font-black tracking-wider uppercase"
-        :style="{ color: 'var(--text-primary)' }"
-      >
+    <div class="cat-head">
+      <span class="cat-glyph">
+        <TrendingUp
+          :size="15"
+          :stroke-width="1.6"
+          class="shrink-0"
+          style="color: var(--accent)"
+        />
+      </span>
+      <h2 class="cat-name">
         热门排行
       </h2>
-      <span
-        class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md"
-        :style="{ backgroundColor: 'var(--bg-badge)', color: 'var(--text-muted)' }"
-      >
+      <span class="cat-rule" aria-hidden="true"></span>
+      <span class="cat-count">
         {{ top8Links.length }}
       </span>
     </div>
@@ -109,10 +106,12 @@ onMounted(async () => {
     <!-- Grid follows user's column settings -->
     <div :class="['grid', gridColClass, 'gap-2 sm:gap-4 lg:gap-5']">
       <div
-        v-for="link in top8Links"
+        v-for="(link, index) in top8Links"
         :key="link.id"
-        class="animate-fade-in"
+        class="relative animate-fade-in"
+        :style="{ animationDelay: Math.min(index, 8) * 28 + 'ms' }"
       >
+        <span class="rank-badge" :class="{ 'is-top': index < 3 }">{{ index + 1 }}</span>
         <NavCard
           :link="link"
           :edit-mode="false"
@@ -124,8 +123,97 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.cat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cat-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: calc(var(--radius-sm) - 1px);
+  background-color: var(--bg-badge);
+  border: 1px solid var(--border-card);
+}
+
+.cat-name {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cat-rule {
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--border-color), transparent 88%);
+}
+
+.cat-count {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background-color: var(--bg-badge);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.rank-badge {
+  position: absolute;
+  top: -7px;
+  left: -7px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--shadow-card);
+  color: var(--text-muted);
+  font-size: 9px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.rank-badge.is-top {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-inverse);
+  box-shadow: 0 2px 10px var(--accent-glow);
+}
+
+@media (max-width: 639px) {
+  .cat-rule {
+    display: none;
+  }
+
+  .cat-count {
+    margin-left: auto;
+  }
+}
+
 .animate-fade-in {
-  animation: fadeIn 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: fadeIn 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(12px); }

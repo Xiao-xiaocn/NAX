@@ -8,7 +8,6 @@ import { useNavData } from '../composables/useNavData'
 import SearchBox from './SearchBox.vue'
 
 const router = useRouter()
-const { currentTheme } = inject('theme')
 const auth = inject('auth', null)
 const siteSettings = inject('siteSettings', null)
 const { toggleLeft, toggleRight } = useSidebar()
@@ -34,81 +33,164 @@ const canUserCustomize = computed(() => {
 function goAdmin() {
   router.push('/admin')
 }
-
 </script>
 
 <template>
-  <div
-    class="flex flex-wrap items-center gap-3 p-2.5 sm:p-3 rounded-[var(--radius-lg)] backdrop-blur-xl border"
-    :style="{
-      backgroundColor: 'var(--navbar-bg)',
-      borderColor: 'var(--navbar-border)',
-    }"
-  >
+  <div class="status-bar">
     <!-- Left: Menu toggle -->
     <button
       @click="toggleLeft"
       aria-label="打开分类导航"
-      class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70 select-none shrink-0"
-      :style="{ color: 'var(--text-muted)' }"
+      class="tool-btn shrink-0"
     >
       <Menu :size="18" :stroke-width="2" />
     </button>
 
-    <!-- Brand (hidden on small mobile when searching) -->
-    <div class="flex items-center gap-2 shrink-0">
-      <span class="relative flex h-2 w-2 sm:h-2.5 sm:w-2.5">
+    <!-- Brand -->
+    <div class="brand shrink-0">
+      <span class="ping-wrap">
         <span
-          class="animate-ping-slow absolute inline-flex h-full w-full rounded-full opacity-75"
+          class="animate-ping-slow absolute inline-flex h-full w-full rounded-full opacity-60"
           :style="{ backgroundColor: 'var(--dot-color)' }"
         ></span>
         <span
-          class="relative inline-flex rounded-full h-2 w-2 sm:h-2.5 sm:w-2.5"
+          class="relative inline-flex rounded-full h-full w-full"
           :style="{ backgroundColor: 'var(--dot-color)' }"
         ></span>
       </span>
-      <span
-        class="hidden lg:inline text-xs font-bold tracking-widest uppercase whitespace-nowrap"
-        :style="{ color: 'var(--text-secondary)' }"
-      >
+      <span class="brand-name">
         {{ displayName }}
       </span>
     </div>
 
+    <span class="bar-divider hidden sm:block" aria-hidden="true"></span>
+
     <!-- Search (always visible, external search gated by site setting) -->
     <SearchBox :searchEnabled="searchEnabled" />
 
-    <!-- Edit mode toggle (logged-in users with customization permission) -->
-    <button
-      v-if="isLoggedIn && canUserCustomize"
-      @click="toggleEditMode"
-      :aria-label="editMode ? '退出编辑模式' : '编辑模式'"
-      class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70 select-none shrink-0"
-      :style="{ color: editMode ? 'var(--accent)' : 'var(--text-muted)' }"
-      :title="editMode ? '退出编辑模式' : '编辑模式'"
-    >
-      <Pencil :size="18" :stroke-width="2" />
-    </button>
+    <!-- Actions -->
+    <div class="flex items-center gap-0.5 shrink-0">
+      <!-- Edit mode toggle (logged-in users with customization permission) -->
+      <button
+        v-if="isLoggedIn && canUserCustomize"
+        @click="toggleEditMode"
+        :aria-label="editMode ? '退出编辑模式' : '编辑模式'"
+        class="tool-btn"
+        :class="{ 'is-active': editMode }"
+        :title="editMode ? '退出编辑模式' : '编辑模式'"
+      >
+        <Pencil :size="17" :stroke-width="2" />
+      </button>
 
-    <!-- Admin link -->
-    <button
-      v-if="showAdminLink"
-      @click="goAdmin"
-      aria-label="管理面板"
-      class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70 select-none shrink-0"
-      :style="{ color: 'var(--accent)' }"
-    >
-      <Shield :size="18" :stroke-width="2" />
-    </button>
+      <!-- Admin link -->
+      <button
+        v-if="showAdminLink"
+        @click="goAdmin"
+        aria-label="管理面板"
+        class="tool-btn is-accent"
+        title="管理面板"
+      >
+        <Shield :size="17" :stroke-width="2" />
+      </button>
 
-    <!-- Right: Settings toggle -->
-    <button
-      @click="toggleRight"
-      aria-label="打开设置面板"
-      class="p-1.5 rounded-lg cursor-pointer transition-all duration-200 hover:opacity-70 select-none shrink-0"
-      :style="{ color: 'var(--text-muted)' }"
-    >
-      <Settings :size="18" :stroke-width="2" />
-    </button>
+      <span class="bar-divider hidden sm:block" aria-hidden="true"></span>
+
+      <!-- Right: Settings toggle -->
+      <button
+        @click="toggleRight"
+        aria-label="打开设置面板"
+        class="tool-btn"
+        title="偏好设置"
+      >
+        <Settings :size="17" :stroke-width="2" />
+      </button>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 9px 10px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--navbar-border);
+  background-color: var(--navbar-bg);
+  backdrop-filter: blur(var(--navbar-blur, 20px)) saturate(var(--card-saturate, 1));
+  -webkit-backdrop-filter: blur(var(--navbar-blur, 20px)) saturate(var(--card-saturate, 1));
+  box-shadow: var(--shadow-card);
+}
+
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  border-radius: calc(var(--radius-sm) + 1px);
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.tool-btn:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-badge);
+  border-color: var(--border-card);
+}
+
+.tool-btn.is-active {
+  color: var(--accent);
+  background-color: var(--accent-soft);
+  border-color: transparent;
+}
+
+.tool-btn.is-accent {
+  color: var(--accent);
+}
+
+.tool-btn.is-accent:hover {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-soft);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 2px;
+}
+
+.ping-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 8px;
+  height: 8px;
+}
+
+.brand-name {
+  display: none;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.bar-divider {
+  width: 1px;
+  height: 20px;
+  flex-shrink: 0;
+  background-color: var(--border-color);
+}
+
+@media (min-width: 1024px) {
+  .brand-name {
+    display: inline;
+  }
+}
+</style>

@@ -165,7 +165,7 @@ const addLinkCategory = ref(null)
 </script>
 
 <template>
-  <div class="space-y-10">
+  <div class="space-y-12">
     <!-- Edit mode banner -->
     <div
       v-if="editMode && canUserCustomize"
@@ -234,18 +234,17 @@ const addLinkCategory = ref(null)
         class="space-y-4 scroll-mt-6"
       >
         <!-- Category header -->
-        <div class="flex items-center gap-2.5">
-          <IconRenderer
-            :icon="group.icon"
-            :size="16"
-            :stroke-width="1.5"
-            class="shrink-0"
-            style="color: var(--accent)"
-          />
-          <h2
-            class="text-sm font-black tracking-wider uppercase"
-            :style="{ color: 'var(--text-primary)' }"
-          >
+        <div class="cat-head">
+          <span class="cat-glyph">
+            <IconRenderer
+              :icon="group.icon"
+              :size="15"
+              :stroke-width="1.6"
+              class="shrink-0"
+              style="color: var(--accent)"
+            />
+          </span>
+          <h2 class="cat-name">
             {{ group.label }}
           </h2>
           <span
@@ -261,13 +260,8 @@ const addLinkCategory = ref(null)
               color: group.review_status === 'pending' ? '#F59E0B' : '#EF4444',
             }"
           >{{ group.review_status === 'pending' ? '审核中' : group.review_status === 'rejected' ? '已打回' : '已封禁' }}</span>
-          <span
-            class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md"
-            :style="{
-              backgroundColor: 'var(--bg-badge)',
-              color: 'var(--text-muted)',
-            }"
-          >
+          <span class="cat-rule" aria-hidden="true"></span>
+          <span class="cat-count">
             {{ group.links.length }}
           </span>
 
@@ -343,9 +337,10 @@ const addLinkCategory = ref(null)
               :class="['grid', gridColClass, 'gap-2 sm:gap-4 lg:gap-5']"
             >
               <div
-                v-for="link in section.links"
+                v-for="(link, index) in section.links"
                 :key="link.id"
                 class="animate-fade-in"
+                :style="{ animationDelay: Math.min(index, 8) * 28 + 'ms' }"
               >
                 <NavCard
                   :link="link"
@@ -419,3 +414,65 @@ const addLinkCategory = ref(null)
     @saved="handleLinkSaved"
   />
 </template>
+
+<style scoped>
+.cat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cat-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: calc(var(--radius-sm) - 1px);
+  background-color: var(--bg-badge);
+  border: 1px solid var(--border-card);
+}
+
+.cat-name {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cat-rule {
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--border-color), transparent 88%);
+}
+
+.cat-count {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background-color: var(--bg-badge);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+@media (max-width: 639px) {
+  .cat-rule {
+    display: none;
+  }
+
+  .cat-count {
+    margin-left: auto;
+  }
+}
+</style>

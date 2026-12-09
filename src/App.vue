@@ -87,7 +87,7 @@ onMounted(async () => {
         </div>
       </div>
       <!-- Scrollable content -->
-      <div class="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-10" :class="{ 'pt-6 sm:pt-10': isAdminPage }">
+      <div data-scroll-root class="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-10" :class="{ 'pt-6 sm:pt-10': isAdminPage }">
         <div class="max-w-6xl mx-auto">
           <router-view />
         </div>
