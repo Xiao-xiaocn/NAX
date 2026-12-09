@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import pool from '../db.js'
 import { config } from '../env.js'
+import { resolveCanUseAi } from '../services/ai.js'
 
 // ── JWT-style signed tokens ──────────────────────
 // Tokens are HMAC-SHA256 signed, survive server restarts.
@@ -108,7 +109,11 @@ export async function requireAuth(req, res, next) {
 
     // Re-verify permission flags from database (token may be stale after permission changes)
     const [rows] = await pool.query(
-      'SELECT is_admin, is_super_admin, can_customize, can_use_ai FROM users WHERE id = ?',
+      `SELECT u.is_admin, u.is_super_admin, u.can_customize, u.can_use_ai,
+              s.setting_value AS user_ai_enabled
+       FROM users u
+       LEFT JOIN settings s ON s.setting_key = 'user_ai_enabled'
+       WHERE u.id = ?`,
       [user.id],
     )
     if (rows.length === 0) {
@@ -120,7 +125,7 @@ export async function requireAuth(req, res, next) {
       is_admin: !!(rows[0].is_admin || rows[0].is_super_admin),
       is_super_admin: !!rows[0].is_super_admin,
       can_customize: rows[0].can_customize,
-      can_use_ai: !!rows[0].can_use_ai,
+      can_use_ai: await resolveCanUseAi(rows[0].can_use_ai, rows[0].user_ai_enabled !== 'false'),
     }
     next()
   } catch (err) {
@@ -146,7 +151,11 @@ export async function requireSuperAdmin(req, res, next) {
 
     // Query DB for both is_admin and is_super_admin
     const [rows] = await pool.query(
-      'SELECT is_admin, is_super_admin, can_customize, can_use_ai FROM users WHERE id = ?',
+      `SELECT u.is_admin, u.is_super_admin, u.can_customize, u.can_use_ai,
+              s.setting_value AS user_ai_enabled
+       FROM users u
+       LEFT JOIN settings s ON s.setting_key = 'user_ai_enabled'
+       WHERE u.id = ?`,
       [user.id],
     )
     if (rows.length === 0) {
@@ -164,7 +173,7 @@ export async function requireSuperAdmin(req, res, next) {
       is_admin: true,
       is_super_admin: true,
       can_customize: rows[0].can_customize,
-      can_use_ai: !!rows[0].can_use_ai,
+      can_use_ai: await resolveCanUseAi(rows[0].can_use_ai, rows[0].user_ai_enabled !== 'false'),
     }
     next()
   } catch (err) {
@@ -200,7 +209,11 @@ export async function requireAdmin(req, res, next) {
   // Check is_admin / is_super_admin in database
   try {
     const [rows] = await pool.query(
-      'SELECT is_admin, is_super_admin, can_customize, can_use_ai FROM users WHERE id = ?',
+      `SELECT u.is_admin, u.is_super_admin, u.can_customize, u.can_use_ai,
+              s.setting_value AS user_ai_enabled
+       FROM users u
+       LEFT JOIN settings s ON s.setting_key = 'user_ai_enabled'
+       WHERE u.id = ?`,
       [user.id],
     )
     if (rows.length === 0 || (!rows[0].is_admin && !rows[0].is_super_admin)) {
@@ -210,7 +223,7 @@ export async function requireAdmin(req, res, next) {
     req.user.is_admin = !!(rows[0].is_admin || rows[0].is_super_admin)
     req.user.is_super_admin = !!rows[0].is_super_admin
     req.user.can_customize = rows[0].can_customize
-    req.user.can_use_ai = !!rows[0].can_use_ai
+    req.user.can_use_ai = await resolveCanUseAi(rows[0].can_use_ai, rows[0].user_ai_enabled !== 'false')
     next()
   } catch (err) {
     console.error('[auth/requireAdmin]', err)

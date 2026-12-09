@@ -1,7 +1,6 @@
 import { Router } from 'express'
 import { requireAuth } from '../middleware/auth.js'
 import { loadAIConfig, normalizeBaseURL } from '../services/ai.js'
-import pool from '../db.js'
 
 const router = Router()
 
@@ -37,12 +36,9 @@ setInterval(() => {
 
 router.post('/autocomplete', requireAuth, async (req, res) => {
   try {
-    // 0. Verify can_use_ai from database (not trusting JWT)
-    const [userRows] = await pool.query(
-      'SELECT can_use_ai FROM users WHERE id = ?',
-      [req.user.id]
-    )
-    if (userRows.length === 0 || !userRows[0].can_use_ai) {
+    // 0. Effective permission resolved by requireAuth
+    //    (users.can_use_ai: 0=deny, 1=allow, 2=follow global user_ai_enabled)
+    if (!req.user.can_use_ai) {
       return res.status(403).json({ error: '您的 AI 使用权限已被管理员关闭' })
     }
 

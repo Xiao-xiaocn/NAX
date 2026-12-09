@@ -3,6 +3,7 @@ import crypto from 'crypto'
 import pool from '../db.js'
 import { sendVerificationEmail } from '../mailer.js'
 import { hashPassword, verifyPassword } from '../services/password.js'
+import { resolveCanUseAi, getGlobalUserAiEnabled, AI_PERMISSION_FOLLOW_GLOBAL } from '../services/ai.js'
 import { getClientIP } from '../utils/client-ip.js'
 import { signToken, verifyToken, revokeToken, requireAuth } from '../middleware/auth.js'
 
@@ -316,15 +317,16 @@ router.post('/register', async (req, res) => {
     // hide_nav_pref = 0: new users default to SHOWING default navigation
     const passwordHash = await hashPassword(password)
     const [result] = await pool.query(
-      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin, hide_nav_pref) VALUES (?, ?, ?, ?, ?, 0) RETURNING id`,
-      [uname, umail, passwordHash, isFirstUser ? 1 : 0, isFirstUser ? 1 : 0],
+      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin, hide_nav_pref, can_use_ai) VALUES (?, ?, ?, ?, ?, 0, ?) RETURNING id`,
+      [uname, umail, passwordHash, isFirstUser ? 1 : 0, isFirstUser ? 1 : 0, AI_PERMISSION_FOLLOW_GLOBAL],
     )
 
     const user = {
       id: result.insertId, username: uname, email: umail,
       is_admin: isFirstUser, is_super_admin: isFirstUser,
       hide_default_nav: null, hide_nav_permission: true, can_customize: null,
-      hover_enabled: true, hover_delay: 500, can_use_ai: 1,
+      hover_enabled: true, hover_delay: 500,
+      can_use_ai: await getGlobalUserAiEnabled(),
     }
     const token = signToken(user)
 
@@ -386,13 +388,20 @@ router.post('/login', async (req, res) => {
     const isAdmin = !!user.is_admin
     const isSuperAdmin = !!user.is_super_admin
 
-    // Query global hide-default-nav toggle for tristate resolution
+    // Query global toggles for tristate resolution
     let hideNavGlobalEnabled = true
+    let userAiGlobalEnabled = true
     try {
       const [sRows] = await pool.query(
-        "SELECT setting_value FROM settings WHERE setting_key = 'user_hide_default_nav_enabled'"
+        "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('user_hide_default_nav_enabled', 'user_ai_enabled')"
       )
-      if (sRows.length > 0) hideNavGlobalEnabled = sRows[0].setting_value !== 'false'
+      for (const row of sRows) {
+        if (row.setting_key === 'user_hide_default_nav_enabled') {
+          hideNavGlobalEnabled = row.setting_value !== 'false'
+        } else if (row.setting_key === 'user_ai_enabled') {
+          userAiGlobalEnabled = row.setting_value !== 'false'
+        }
+      }
     } catch { /* ignore — keep default true */ }
 
     // Permission (admin-granted) vs preference (user toggle) — separate columns
@@ -405,7 +414,7 @@ router.post('/login', async (req, res) => {
     const hoverEnabled = user.hover_enabled ?? true
     const hoverDelay = user.hover_delay ?? 500
 
-    const canUseAI = user.can_use_ai ?? true
+    const canUseAI = await resolveCanUseAi(user.can_use_ai, userAiGlobalEnabled)
 
     const token = signToken({
       id: user.id,
@@ -648,13 +657,20 @@ router.get('/me', async (req, res) => {
         user.is_admin = !!rows[0].is_admin
         user.is_super_admin = !!rows[0].is_super_admin
 
-        // Query global hide-default-nav toggle for tristate resolution
+        // Query global toggles for tristate resolution
         let hideGlobalEnabled = true
+        let userAiGlobalEnabled = true
         try {
           const [sRows] = await pool.query(
-            "SELECT setting_value FROM settings WHERE setting_key = 'user_hide_default_nav_enabled'"
+            "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('user_hide_default_nav_enabled', 'user_ai_enabled')"
           )
-          if (sRows.length > 0) hideGlobalEnabled = sRows[0].setting_value !== 'false'
+          for (const row of sRows) {
+            if (row.setting_key === 'user_hide_default_nav_enabled') {
+              hideGlobalEnabled = row.setting_value !== 'false'
+            } else if (row.setting_key === 'user_ai_enabled') {
+              userAiGlobalEnabled = row.setting_value !== 'false'
+            }
+          }
         } catch { /* ignore */ }
 
         // Separate permission from preference — now tristate (null/0/1)
@@ -666,7 +682,7 @@ router.get('/me', async (req, res) => {
         user.can_customize = rows[0].can_customize
         user.hover_enabled = rows[0].hover_enabled ?? true
         user.hover_delay = rows[0].hover_delay ?? 500
-        user.can_use_ai = rows[0].can_use_ai ?? true
+        user.can_use_ai = await resolveCanUseAi(rows[0].can_use_ai, userAiGlobalEnabled)
       }
     } catch { /* ignore — non-critical */ }
 

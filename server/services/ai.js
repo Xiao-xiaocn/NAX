@@ -2,6 +2,32 @@ import dns from 'dns/promises'
 import net from 'net'
 import pool from '../db.js'
 
+// users.can_use_ai 三态存储：0=禁止，1=允许，2=跟随全局（user_ai_enabled）
+export const AI_PERMISSION_FOLLOW_GLOBAL = 2
+
+/**
+ * 读取「普通用户 AI 使用权限」全局开关（默认开启）。
+ */
+export async function getGlobalUserAiEnabled() {
+  const [rows] = await pool.query(
+    "SELECT setting_value FROM settings WHERE setting_key = 'user_ai_enabled'"
+  )
+  return rows.length === 0 ? true : rows[0].setting_value !== 'false'
+}
+
+/**
+ * 将用户原始 can_use_ai 值解析为实际是否可用 AI。
+ * @param {number|string|null} raw 数据库原始值（0/1/2，null 视为跟随全局）
+ * @param {boolean} [globalEnabled] 已提前读取的全局开关，避免重复查询
+ */
+export async function resolveCanUseAi(raw, globalEnabled) {
+  const isFollowGlobal =
+    raw === null || raw === undefined || raw === '' ||
+    Number(raw) === AI_PERMISSION_FOLLOW_GLOBAL
+  if (!isFollowGlobal) return !!Number(raw)
+  return globalEnabled ?? getGlobalUserAiEnabled()
+}
+
 /**
  * Load AI settings from the settings table.
  */

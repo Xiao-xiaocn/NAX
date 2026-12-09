@@ -180,7 +180,7 @@ router.get('/stats', optionalAuth, async (req, res) => {
 router.get('/settings/public', async (_req, res) => {
   try {
     const [rows] = await pool.query(
-      "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('leaderboard_visibility', 'registration_enabled', 'user_customization_enabled', 'user_hide_default_nav_enabled', 'search_enabled', 'ai_autocomplete_enabled', 'ai_provider', 'ai_model', 'site_name', 'site_tagline', 'site_icon', 'default_theme', 'default_light_theme', 'default_dark_theme')"
+      "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('leaderboard_visibility', 'registration_enabled', 'user_customization_enabled', 'user_hide_default_nav_enabled', 'user_ai_enabled', 'search_enabled', 'ai_autocomplete_enabled', 'ai_provider', 'ai_model', 'site_name', 'site_tagline', 'site_icon', 'default_theme', 'default_light_theme', 'default_dark_theme')"
     )
     const settings = {}
     for (const r of rows) {
@@ -198,6 +198,7 @@ router.get('/settings/public', async (_req, res) => {
       registration_enabled: settings.registration_enabled !== 'false',
       user_customization_enabled: settings.user_customization_enabled !== 'false',
       user_hide_default_nav_enabled: settings.user_hide_default_nav_enabled !== 'false',
+      user_ai_enabled: settings.user_ai_enabled !== 'false',
       search_enabled: settings.search_enabled !== 'false',
       ai_autocomplete_enabled: settings.ai_autocomplete_enabled === 'true',
       ai_provider: settings.ai_provider || 'deepseek',

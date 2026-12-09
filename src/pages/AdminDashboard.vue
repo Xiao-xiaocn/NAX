@@ -9,6 +9,7 @@ import {
   SlidersHorizontal, Palette,
   Mail, Server, UserPlus, UserX, UserCog, Send,
   GripVertical, ChevronUp, ChevronDown, RotateCcw,
+  Link2, Zap,
 } from '@lucide/vue'
 import NavEditorTab from '../components/admin/NavEditorTab.vue'
 import LinkReviewTab from '../components/admin/LinkReviewTab.vue'
@@ -69,7 +70,7 @@ const perms = ref({
   is_admin: false,
   can_customize: null,    // null = follow global, 1 = on, 0 = off
   hide_default_nav: true,
-  can_use_ai: true,
+  can_use_ai: null,       // null = follow global, 1 = on, 0 = off
 })
 const permsSaving = ref(false)
 const permsToast = ref('')
@@ -105,6 +106,20 @@ const hideDefaultNavOption = computed({
     else perms.value.hide_default_nav = 0
   },
 })
+
+// Tristate mapping: perms.can_use_ai (null|1|0) ↔ radio option ('global'|'allow'|'deny')
+const canUseAiOption = computed({
+  get() {
+    const v = perms.value.can_use_ai
+    if (v === null || v === undefined) return 'global'
+    return v ? 'allow' : 'deny'
+  },
+  set(val) {
+    if (val === 'global') perms.value.can_use_ai = null
+    else if (val === 'allow') perms.value.can_use_ai = 1
+    else perms.value.can_use_ai = 0
+  },
+})
 const showCreateUser = ref(false)
 const newUser = reactive({ username: '', email: '', password: '', is_admin: false })
 const creatingUser = ref(false)
@@ -114,6 +129,7 @@ const registrationEnabled = ref(true)
 const allowedEmailDomains = ref('')
 const userCustomizationEnabled = ref(true)
 const userHideDefaultNavEnabled = ref(true)
+const userAiEnabled = ref(true)
 const searchEnabled = ref(true)
 const ENV_SITE_NAME = import.meta.env.VITE_SITE_NAME || '极客全栈导航站'
 const ENV_SITE_TAGLINE = import.meta.env.VITE_SITE_TAGLINE || '开发者高效资源索引'
@@ -261,6 +277,7 @@ async function fetchAll() {
       allowedEmailDomains.value = s.allowed_email_domains || ''
       userCustomizationEnabled.value = s.user_customization_enabled !== 'false'
       userHideDefaultNavEnabled.value = s.user_hide_default_nav_enabled !== 'false'
+      userAiEnabled.value = s.user_ai_enabled !== 'false'
       searchEnabled.value = s.search_enabled !== 'false'
       siteName.value = s.site_name || ''
       siteTagline.value = s.site_tagline || ''
@@ -321,6 +338,7 @@ async function saveAllSettings() {
         allowed_email_domains: allowedEmailDomains.value,
         user_customization_enabled: userCustomizationEnabled.value,
         user_hide_default_nav_enabled: userHideDefaultNavEnabled.value,
+        user_ai_enabled: userAiEnabled.value,
         search_enabled: searchEnabled.value,
         site_name: siteName.value,
         site_tagline: siteTagline.value,
@@ -468,7 +486,10 @@ async function openPermsModal(userId, event) {
         is_admin: !!data.user.is_admin,
         can_customize: data.user.can_customize,    // preserve null (follow global), 0, or 1
         hide_default_nav: data.user.hide_default_nav,      // preserve null (follow global), 0, or 1
-        can_use_ai: data.user.can_use_ai !== undefined ? !!data.user.can_use_ai : true,
+        // 0=deny, 1=allow, 2/null=follow global → normalize to null|1|0
+        can_use_ai: (Number(data.user.can_use_ai) === 0 || Number(data.user.can_use_ai) === 1)
+          ? Number(data.user.can_use_ai)
+          : null,
       }
     }
     showPermsModal.value = true
@@ -512,7 +533,7 @@ async function savePerms() {
       max_links: perms.value.max_links,
       can_customize: perms.value.can_customize,
       hide_default_nav: perms.value.hide_default_nav,
-      can_use_ai: perms.value.can_use_ai ? 1 : 0,
+      can_use_ai: perms.value.can_use_ai,
     }
     const res = await fetch(`/api/admin/users/${userId}/permissions`, {
       method: 'PUT',
@@ -777,7 +798,10 @@ onMounted(() => {
           <!-- Link ranking -->
           <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
             :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-            <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🔗 链接点击排行</h3>
+            <h3 class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
+              <Link2 :size="12" :stroke-width="2" :color="'var(--text-muted)'" />
+              链接点击排行
+            </h3>
             <div v-if="linkStats.length === 0" class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无点击数据</div>
             <div v-else class="space-y-2.5">
               <div v-for="(item, i) in linkStats.slice(0, 15)" :key="item.link_id" class="flex items-center gap-3">
@@ -795,7 +819,10 @@ onMounted(() => {
           <!-- Country distribution -->
           <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
             :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-            <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">🌍 访问者国家/地区分布</h3>
+            <h3 class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
+              <Globe :size="12" :stroke-width="2" :color="'var(--text-muted)'" />
+              访问者国家/地区分布
+            </h3>
             <div v-if="countryDist.length === 0" class="space-y-2">
               <p class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无国家数据 — 访问者 IP 将自动解析地理位置</p>
             </div>
@@ -816,9 +843,10 @@ onMounted(() => {
         <div class="p-5 rounded-[var(--radius-lg)] border space-y-4 mt-5"
           :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
           <div class="flex items-end justify-between gap-3">
-            <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
-              📊 点击次数
-              <span class="ml-2 text-sm font-mono font-black tabular-nums" :style="{ color: 'var(--text-primary)' }">{{ chartTotal.toLocaleString() }}</span>
+            <h3 class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
+              <TrendingUp :size="12" :stroke-width="2" :color="'var(--text-muted)'" />
+              点击次数
+              <span class="ml-1 text-sm font-mono font-black tabular-nums" :style="{ color: 'var(--text-primary)' }">{{ chartTotal.toLocaleString() }}</span>
             </h3>
             <span class="text-[10px] font-mono font-semibold" :style="{ color: 'var(--text-muted)' }">
               最高 {{ chartMaxCount }} · 最低 {{ chartMinCount }}
@@ -1211,8 +1239,8 @@ onMounted(() => {
 
       <!-- ═══════════ AI SETTINGS TAB ═══════════ -->
       <template v-if="isSuperAdmin && activeTab === 'ai'">
-      <section>
-        <div class="flex items-center gap-2 mb-4 mt-8">
+      <section class="space-y-4 max-w-4xl mx-auto">
+        <div class="flex items-center gap-2 mt-8">
           <Bot :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
           <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
             AI 设置
@@ -1314,6 +1342,15 @@ onMounted(() => {
                 <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">回车跳转第三方搜索引擎，或仅做本地导航过滤</p>
               </div>
               <SettingsSegmented v-model="searchEnabled" :options="searchOptions" />
+            </div>
+
+            <!-- 普通用户 AI 权限 -->
+            <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">普通用户 AI 补全</div>
+                <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">全局控制普通用户是否可使用 AI 补全；可在用户管理中单独覆盖</p>
+              </div>
+              <SettingsSegmented v-model="userAiEnabled" :options="allowOptions" />
             </div>
           </div>
         </div>
@@ -1469,27 +1506,53 @@ onMounted(() => {
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               @click="mailProvider = 'smtp'"
-              class="p-4 rounded-lg border text-left cursor-pointer transition-all duration-200"
+              class="p-3.5 rounded-lg border text-left cursor-pointer transition-all duration-200"
               :style="{
                 backgroundColor: mailProvider === 'smtp' ? 'var(--accent-soft)' : 'var(--bg-input)',
                 borderColor: mailProvider === 'smtp' ? 'var(--accent)' : 'var(--border-input)',
               }"
             >
-              <div class="text-lg mb-1">📮</div>
-              <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">SMTP</div>
-              <div class="text-[10px] mt-0.5" :style="{ color: 'var(--text-muted)' }">传统邮件服务器（QQ / 163 / 企业邮箱等）</div>
+              <div class="flex items-center gap-2.5">
+                <span
+                  class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"
+                  :style="{
+                    backgroundColor: mailProvider === 'smtp' ? 'var(--bg-card)' : 'var(--bg-badge)',
+                    color: mailProvider === 'smtp' ? 'var(--accent)' : 'var(--text-muted)',
+                  }"
+                >
+                  <Mail :size="15" :stroke-width="1.5" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">SMTP</div>
+                  <div class="text-[10px] mt-0.5" :style="{ color: 'var(--text-muted)' }">QQ / 163 / 企业邮箱等传统邮件服务</div>
+                </div>
+                <Check v-if="mailProvider === 'smtp'" :size="14" :stroke-width="2.5" :color="'var(--accent)'" class="shrink-0" />
+              </div>
             </button>
             <button
               @click="mailProvider = 'resend'"
-              class="p-4 rounded-lg border text-left cursor-pointer transition-all duration-200"
+              class="p-3.5 rounded-lg border text-left cursor-pointer transition-all duration-200"
               :style="{
                 backgroundColor: mailProvider === 'resend' ? 'var(--accent-soft)' : 'var(--bg-input)',
                 borderColor: mailProvider === 'resend' ? 'var(--accent)' : 'var(--border-input)',
               }"
             >
-              <div class="text-lg mb-1">⚡</div>
-              <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">Resend</div>
-              <div class="text-[10px] mt-0.5" :style="{ color: 'var(--text-muted)' }">API 方式发送，适合已有 Resend 账户与验证域名</div>
+              <div class="flex items-center gap-2.5">
+                <span
+                  class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"
+                  :style="{
+                    backgroundColor: mailProvider === 'resend' ? 'var(--bg-card)' : 'var(--bg-badge)',
+                    color: mailProvider === 'resend' ? 'var(--accent)' : 'var(--text-muted)',
+                  }"
+                >
+                  <Zap :size="15" :stroke-width="1.5" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">Resend</div>
+                  <div class="text-[10px] mt-0.5" :style="{ color: 'var(--text-muted)' }">API 方式发送，适合已接入 Resend 的站点</div>
+                </div>
+                <Check v-if="mailProvider === 'resend'" :size="14" :stroke-width="2.5" :color="'var(--accent)'" class="shrink-0" />
+              </div>
             </button>
           </div>
 
@@ -1753,21 +1816,36 @@ onMounted(() => {
                     <template v-else>强制禁止：忽略全局设置，此用户始终不可隐藏</template>
                   </p>
                 </div>
-                <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">允许该用户在偏好设置中隐藏系统默认导航链接</p>
               </div>
 
-              <!-- AI permission -->
-              <div class="space-y-2">
+              <!-- AI permission: tristate (follow global / allow / deny) -->
+              <div class="space-y-3">
                 <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">AI 功能</label>
-                <label class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer border transition-all duration-150"
-                  :style="{
-                    backgroundColor: perms.can_use_ai ? 'var(--accent-soft)' : 'var(--bg-input)',
-                    borderColor: perms.can_use_ai ? 'var(--accent)' : 'var(--border-input)',
-                  }"
+                <div class="p-3 rounded-xl border space-y-2.5"
+                  :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }"
                 >
-                  <input v-model="perms.can_use_ai" type="checkbox" class="checkbox-accent" />
                   <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许使用 AI 补全功能</span>
-                </label>
+                  <div class="flex items-center gap-1.5 p-0.5 rounded-lg w-fit" :style="{ backgroundColor: 'var(--bg-badge)' }">
+                    <label
+                      v-for="opt in [{v:'global',l:'跟随全局'},{v:'allow',l:'允许'},{v:'deny',l:'禁止'}]"
+                      :key="opt.v"
+                      class="px-3 py-1.5 rounded-md text-[10px] font-bold cursor-pointer transition-all duration-150 select-none"
+                      :style="{
+                        backgroundColor: canUseAiOption === opt.v ? 'var(--bg-card)' : 'transparent',
+                        color: canUseAiOption === opt.v ? 'var(--text-primary)' : 'var(--text-muted)',
+                        boxShadow: canUseAiOption === opt.v ? 'var(--shadow-card)' : 'none',
+                      }"
+                    >
+                      <input v-model="canUseAiOption" :value="opt.v" type="radio" class="sr-only" />
+                      {{ opt.l }}
+                    </label>
+                  </div>
+                  <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
+                    <template v-if="canUseAiOption === 'global'">跟随站点设置中的全局开关</template>
+                    <template v-else-if="canUseAiOption === 'allow'">强制允许：忽略全局设置，此用户始终可用 AI 补全</template>
+                    <template v-else>强制禁止：忽略全局设置，此用户始终不可用 AI 补全</template>
+                  </p>
+                </div>
               </div>
             </div>
 

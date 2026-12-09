@@ -2,7 +2,7 @@ import { Router } from 'express'
 import pool, { upsert } from '../db.js'
 import { requireAdmin, requireSuperAdmin } from '../middleware/auth.js'
 import { getMailConfig, sendVerificationEmail } from '../mailer.js'
-import { loadAIConfig, normalizeBaseURL } from '../services/ai.js'
+import { loadAIConfig, normalizeBaseURL, AI_PERMISSION_FOLLOW_GLOBAL } from '../services/ai.js'
 import { hashPassword } from '../services/password.js'
 
 const router = Router()
@@ -77,8 +77,8 @@ router.post('/users', requireSuperAdmin, async (req, res) => {
     const adminFlag = is_admin ? 1 : 0
     const superFlag = is_super_admin ? 1 : 0
     const [result] = await pool.query(
-      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin) VALUES (?, ?, ?, ?, ?) RETURNING id`,
-      [uname, umail, passwordHash, adminFlag, superFlag],
+      `INSERT INTO users (username, email, password_hash, is_admin, is_super_admin, can_use_ai) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+      [uname, umail, passwordHash, adminFlag, superFlag, AI_PERMISSION_FOLLOW_GLOBAL],
     )
 
     const user = {
@@ -385,8 +385,13 @@ router.put('/users/:id/permissions', async (req, res) => {
       params.push(can_customize === null || can_customize === undefined ? null : (can_customize ? 1 : 0))
     }
     if (can_use_ai !== undefined) {
+      // 三态：null/2=跟随全局，1=允许，0=禁止
       updates.push('can_use_ai = ?')
-      params.push(can_use_ai ? 1 : 0)
+      params.push(
+        can_use_ai === null || Number(can_use_ai) === AI_PERMISSION_FOLLOW_GLOBAL
+          ? AI_PERMISSION_FOLLOW_GLOBAL
+          : (can_use_ai ? 1 : 0),
+      )
     }
 
     if (updates.length === 0) {
@@ -549,6 +554,7 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
       allowed_email_domains,
       user_customization_enabled,
       user_hide_default_nav_enabled,
+      user_ai_enabled,
       search_enabled,
       ai_autocomplete_enabled,
       ai_provider,
@@ -587,6 +593,10 @@ router.put('/settings', requireSuperAdmin, async (req, res) => {
 
     if (user_hide_default_nav_enabled !== undefined) {
       updates.push(['user_hide_default_nav_enabled', user_hide_default_nav_enabled ? 'true' : 'false'])
+    }
+
+    if (user_ai_enabled !== undefined) {
+      updates.push(['user_ai_enabled', user_ai_enabled ? 'true' : 'false'])
     }
 
     if (search_enabled !== undefined) {

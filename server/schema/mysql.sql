@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS users (
   hide_default_nav TINYINT(1)   DEFAULT NULL COMMENT 'Permission to hide default nav (NULL=follow global, 1=on, 0=off)',
   hide_nav_pref   TINYINT(1)   DEFAULT NULL COMMENT 'User toggle preference for hiding default nav (NULL=use permission)',
   can_customize   TINYINT(1)   DEFAULT NULL,
-  can_use_ai      TINYINT(1)   NOT NULL DEFAULT 1,
+  can_use_ai      TINYINT(1)   NOT NULL DEFAULT 2 COMMENT 'AI 权限：0=禁止 1=允许 2=跟随全局(user_ai_enabled)',
   hover_enabled    TINYINT(1)   NOT NULL DEFAULT 1,
   hover_delay      INT UNSIGNED NOT NULL DEFAULT 500,
   password_hash    VARCHAR(255) NOT NULL,
@@ -125,6 +125,7 @@ INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('leaderboard_vi
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('registration_enabled', 'true');
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('user_customization_enabled', 'true');
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('user_hide_default_nav_enabled', 'true');
+INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('user_ai_enabled', 'true');
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES ('allowed_email_domains', '');
 
 -- ── 验证码表 ────────────────────────────────────────

@@ -1,27 +1,30 @@
 <script setup>
 import { ref, watch, onMounted, computed } from 'vue'
 import {
-  Bot, Sparkles, Eye, EyeOff, Save, Loader2,
-  Globe, Server, Cpu,
+  Sparkles, BrainCircuit, SlidersHorizontal, KeyRound, Globe, Cpu,
+  Eye, EyeOff, Save, Loader2, Bot, CheckCircle2, AlertTriangle, Info,
 } from '@lucide/vue'
-import CustomSelect from '../CustomSelect.vue'
+import SettingsSegmented from './SettingsSegmented.vue'
 
 // ── Provider configs ──────────────────────────
 
 const PROVIDERS = {
   deepseek: {
     label: 'DeepSeek',
-    description: 'DeepSeek V4.1 Flash / V4 Pro',
+    description: '官方 API，自动配置接口地址与可选模型',
     baseURL: 'https://api.deepseek.com',
-    models: ['deepseek-flash', 'deepseek-v4-pro'],
-    icon: '🔮',
+    models: [
+      { value: 'deepseek-flash', label: 'V4.1 Flash' },
+      { value: 'deepseek-v4-pro', label: 'V4 Pro' },
+    ],
+    icon: BrainCircuit,
   },
   custom: {
     label: '自定义',
-    description: '任意 OpenAI 兼容 API',
+    description: '任意 OpenAI 兼容接口，手动填写地址与模型',
     baseURL: '',
     models: [],
-    icon: '⚙️',
+    icon: SlidersHorizontal,
   },
 }
 
@@ -47,7 +50,6 @@ const provider = ref('deepseek')
 const apiKey = ref('')
 const apiBase = ref('')
 const model = ref('')
-const customModel = ref('')
 
 // Track original key for masking
 const hasExistingKey = ref(false)
@@ -59,27 +61,20 @@ const providerKeys = Object.keys(PROVIDERS)
 
 const currentProvider = computed(() => PROVIDERS[provider.value] || PROVIDERS.deepseek)
 
-const modelOptions = computed(() => {
-  const p = currentProvider.value
-  if (p.models.length === 0) return []
-  return p.models
-})
+const providerOptions = computed(() =>
+  providerKeys.map(key => ({
+    value: key,
+    label: PROVIDERS[key].label,
+    icon: PROVIDERS[key].icon,
+  })),
+)
 
-const selectModelOptions = computed(() => {
-  const opts = modelOptions.value.map(m => ({ value: m, label: m }))
-  opts.push({ value: '__custom__', label: '自定义模型...' })
-  return opts
-})
+const modelOptions = computed(() => currentProvider.value.models)
 
-const isCustomModel = computed(() => {
-  if (modelOptions.value.length === 0) return true
-  return !modelOptions.value.includes(model.value) && model.value.trim() !== ''
-})
-
-const displayModel = computed(() => {
-  if (isCustomModel.value) return model.value
-  return model.value
-})
+const statusText = computed(() => toast.value || testResult.value)
+const statusIsError = computed(() =>
+  toast.value ? toastType.value === 'error' : !testOk.value,
+)
 
 // ── Lifecycle ─────────────────────────────────
 
@@ -106,10 +101,15 @@ async function loadSettings() {
     // Keep only DeepSeek / custom; legacy "openai" config falls back to custom
     provider.value = st.ai_provider === 'deepseek' ? 'deepseek' : 'custom'
     apiBase.value = st.ai_api_base || PROVIDERS[provider.value]?.baseURL || ''
-    const loadedModel = st.ai_model || (PROVIDERS[provider.value]?.models[0] || '')
-    model.value = provider.value === 'deepseek'
-      ? (LEGACY_DEEPSEEK_MODELS[loadedModel] || loadedModel)
-      : loadedModel
+
+    let loadedModel = st.ai_model || ''
+    if (provider.value === 'deepseek') {
+      loadedModel = LEGACY_DEEPSEEK_MODELS[loadedModel] || loadedModel
+      const valid = PROVIDERS.deepseek.models.some(m => m.value === loadedModel)
+      model.value = valid ? loadedModel : PROVIDERS.deepseek.models[0].value
+    } else {
+      model.value = loadedModel
+    }
 
     if (st.ai_api_key) {
       hasExistingKey.value = true
@@ -130,15 +130,9 @@ async function loadSettings() {
 watch(provider, (newProvider) => {
   if (loadingSettings) return
   const cfg = PROVIDERS[newProvider]
-  if (cfg && cfg.baseURL) {
-    apiBase.value = cfg.baseURL
-  }
+  apiBase.value = cfg?.baseURL || ''
   // Auto-select first model
-  if (cfg && cfg.models.length > 0) {
-    model.value = cfg.models[0]
-  } else {
-    model.value = ''
-  }
+  model.value = cfg?.models[0]?.value || ''
 }, { flush: 'sync' })
 
 async function saveSettings() {
@@ -151,7 +145,7 @@ async function saveSettings() {
     const body = {
       ai_autocomplete_enabled: aiEnabled.value,
       ai_provider: provider.value,
-      ai_api_base: apiBase.value.trim(),
+      ai_api_base: apiBase.value.trim() || currentProvider.value.baseURL,
       ai_model: model.value.trim(),
     }
 
@@ -180,7 +174,6 @@ async function saveSettings() {
     }
 
     showToast('AI 设置已保存', 'success')
-    await loadSettings()
   } catch (err) {
     showToast('保存失败: ' + err.message, 'error')
   } finally {
@@ -219,7 +212,7 @@ function showToast(msg, type = 'success') {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="space-y-4">
     <!-- Loading -->
     <div v-if="loading" class="flex items-center gap-2 py-8 text-xs" :style="{ color: 'var(--text-muted)' }">
       <Loader2 :size="13" :stroke-width="1.5" class="animate-spin" />
@@ -227,29 +220,37 @@ function showToast(msg, type = 'success') {
     </div>
 
     <template v-else>
-      <!-- ═══ Enable Toggle ═══ -->
+      <!-- ═══ Unified AI card ═══ -->
       <div
-        class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+        class="rounded-[var(--radius-lg)] border overflow-hidden"
         :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }"
       >
-        <div class="flex items-center justify-between">
-          <div class="space-y-1">
-            <div class="flex items-center gap-2">
-              <Sparkles :size="15" :stroke-width="1.5" :color="aiEnabled ? 'var(--accent)' : 'var(--text-muted)'" />
-              <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
-                AI 智能补全
-              </h3>
-            </div>
-            <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
-              开启后，添加/编辑链接时可使用 AI 自动补全链接信息
+        <!-- Header: icon + title + toggle -->
+        <div
+          class="px-5 py-4 flex items-center gap-3"
+          :style="aiEnabled
+            ? { borderBottom: '1px solid var(--border-card)' }
+            : {}"
+        >
+          <div
+            class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0 transition-colors duration-200"
+            :style="{
+              backgroundColor: aiEnabled ? 'var(--accent-soft)' : 'var(--bg-badge)',
+              color: aiEnabled ? 'var(--accent)' : 'var(--text-muted)',
+            }"
+          >
+            <Sparkles :size="15" :stroke-width="1.5" />
+          </div>
+          <div class="flex-1 min-w-0">
+            <h3 class="text-sm font-bold tracking-tight" :style="{ color: 'var(--text-primary)' }">AI 智能补全</h3>
+            <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">
+              开启后，添加或编辑链接时可使用 AI 自动补全链接信息
             </p>
           </div>
           <button
             @click="aiEnabled = !aiEnabled"
             class="relative w-11 h-6 rounded-full transition-all duration-200 cursor-pointer shrink-0"
-            :style="{
-              backgroundColor: aiEnabled ? 'var(--accent)' : 'var(--border-card)',
-            }"
+            :style="{ backgroundColor: aiEnabled ? 'var(--accent)' : 'var(--border-card)' }"
             role="switch"
             :aria-checked="aiEnabled"
           >
@@ -259,189 +260,224 @@ function showToast(msg, type = 'success') {
             />
           </button>
         </div>
-      </div>
 
-      <!-- Only show provider config when AI is enabled -->
-      <template v-if="aiEnabled">
-        <!-- ═══ Provider Selection ═══ -->
-        <div
-          class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }"
-        >
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
-            🤖 AI 模型提供商
-          </h3>
-          <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
-            选择 AI 服务提供商。DeepSeek 与自定义服务均使用标准的 OpenAI 兼容 API。
-          </p>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              v-for="key in providerKeys"
-              :key="key"
-              @click="provider = key"
-              class="p-4 rounded-lg border text-left cursor-pointer transition-all duration-200"
-              :style="{
-                backgroundColor: provider === key ? 'var(--accent-soft)' : 'var(--bg-input)',
-                borderColor: provider === key ? 'var(--accent)' : 'var(--border-input)',
-              }"
-            >
-              <div class="text-lg mb-1">{{ PROVIDERS[key].icon }}</div>
-              <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">
-                {{ PROVIDERS[key].label }}
-              </div>
-              <div class="text-[10px] mt-0.5" :style="{ color: 'var(--text-muted)' }">
-                {{ PROVIDERS[key].description }}
-              </div>
-            </button>
+        <!-- Config rows -->
+        <div v-if="aiEnabled" class="ai-rows">
+          <!-- Provider -->
+          <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div class="flex-1 min-w-0">
+              <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">服务提供商</div>
+              <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">
+                {{ currentProvider.description }}
+              </p>
+            </div>
+            <SettingsSegmented v-model="provider" :options="providerOptions" />
           </div>
-        </div>
 
-        <!-- ═══ API Configuration ═══ -->
-        <div
-          class="p-5 rounded-[var(--radius-lg)] border space-y-4"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }"
-        >
-          <h3 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
-            ⚙️ API 配置
-          </h3>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <!-- API Key -->
-            <div class="space-y-1.5">
-              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-                API Key
-              </label>
-              <div class="relative">
-                <input
-                  v-model="apiKey"
-                  :type="showKey ? 'text' : 'password'"
-                  :placeholder="hasExistingKey ? '•••••••• (已配置，留空不变)' : 'sk-...'"
-                  class="w-full px-3 py-2 pr-9 rounded-lg border text-xs font-medium outline-none transition-all duration-200 focus:shadow-[0_0_0_1px_var(--accent)]"
-                  :style="{
-                    backgroundColor: 'var(--bg-input)',
-                    borderColor: 'var(--border-input)',
-                    color: 'var(--text-primary)',
-                  }"
-                />
-                <button
-                  @click="showKey = !showKey"
-                  class="absolute right-2.5 inset-y-0 flex items-center cursor-pointer hover:opacity-70 transition-opacity"
-                  :style="{ color: 'var(--text-muted)' }"
-                  :aria-label="showKey ? '隐藏' : '显示'"
-                >
-                  <EyeOff v-if="showKey" :size="13" :stroke-width="1.5" />
-                  <Eye v-else :size="13" :stroke-width="1.5" />
-                </button>
-              </div>
-              <p v-if="hasExistingKey" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
-                已配置 API Key。如需更换请输入新 Key。
-              </p>
-            </div>
-
-            <!-- API Base URL -->
-            <div class="space-y-1.5">
-              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-                API Base URL
-              </label>
-              <div class="relative">
-                <div class="absolute inset-y-0 left-3 flex items-center pointer-events-none">
-                  <Globe :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" />
-                </div>
-                <input
-                  v-model="apiBase"
-                  type="text"
-                  placeholder="https://api.deepseek.com"
-                  class="w-full pl-8 pr-3 py-2 rounded-lg border text-xs font-medium outline-none transition-all duration-200 focus:shadow-[0_0_0_1px_var(--accent)]"
-                  :style="{
-                    backgroundColor: 'var(--bg-input)',
-                    borderColor: 'var(--border-input)',
-                    color: 'var(--text-primary)',
-                  }"
-                />
-              </div>
-              <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
-                自动添加 /v1 路径，兼容 OpenAI 格式
-              </p>
-            </div>
-
-            <!-- Model -->
-            <div class="space-y-1.5 sm:col-span-2">
-              <label class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-                模型
-              </label>
+          <!-- API Key -->
+          <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2">
-                <div class="flex-1" v-if="modelOptions.length > 0">
-                  <CustomSelect v-model="model" :options="selectModelOptions" placeholder="选择模型...">
-                    <template #prefix>
-                      <Cpu :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" class="shrink-0" />
-                    </template>
-                  </CustomSelect>
-                </div>
-                <input
-                  v-if="isCustomModel || modelOptions.length === 0"
-                  v-model="model"
-                  type="text"
-                  placeholder="输入模型名称，如 deepseek-chat"
-                  class="flex-1 px-3 py-2 rounded-lg border text-xs font-medium outline-none transition-all duration-200 focus:shadow-[0_0_0_1px_var(--accent)]"
-                  :style="{
-                    backgroundColor: 'var(--bg-input)',
-                    borderColor: 'var(--border-input)',
-                    color: 'var(--text-primary)',
-                  }"
-                />
+                <span class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">API Key</span>
+                <span
+                  v-if="hasExistingKey"
+                  class="px-1.5 py-0.5 rounded text-[9px] font-bold"
+                  :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }"
+                >已配置</span>
               </div>
-              <p class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
-                {{ provider === 'custom' ? '输入任意 OpenAI 兼容的模型名称' : '选择预设模型或输入自定义模型名称' }}
+              <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">
+                {{ hasExistingKey ? '已保存密钥，留空则保持不变' : '在服务商控制台创建的 API 密钥' }}
               </p>
+            </div>
+            <div class="ai-field w-full sm:w-72 shrink-0">
+              <div class="ai-field-icon">
+                <KeyRound :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" />
+              </div>
+              <input
+                v-model="apiKey"
+                :type="showKey ? 'text' : 'password'"
+                :placeholder="hasExistingKey ? '••••••••••••' : 'sk-...'"
+                class="ai-input ai-input--icon ai-input--action"
+              />
+              <button
+                @click="showKey = !showKey"
+                class="ai-field-action"
+                :style="{ color: 'var(--text-muted)' }"
+                :aria-label="showKey ? '隐藏' : '显示'"
+              >
+                <EyeOff v-if="showKey" :size="13" :stroke-width="1.5" />
+                <Eye v-else :size="13" :stroke-width="1.5" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Base URL (custom provider only) -->
+          <div v-if="provider === 'custom'" class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div class="flex-1 min-w-0">
+              <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">接口地址</div>
+              <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">
+                自动补全 /v1 路径，兼容 OpenAI 格式
+              </p>
+            </div>
+            <div class="ai-field w-full sm:w-72 shrink-0">
+              <div class="ai-field-icon">
+                <Globe :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" />
+              </div>
+              <input
+                v-model="apiBase"
+                type="text"
+                placeholder="https://api.example.com"
+                class="ai-input ai-input--icon"
+              />
+            </div>
+          </div>
+
+          <!-- Model -->
+          <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div class="flex-1 min-w-0">
+              <div class="text-xs font-bold" :style="{ color: 'var(--text-primary)' }">模型</div>
+              <p class="text-[11px] mt-0.5" :style="{ color: 'var(--text-muted)' }">
+                {{ provider === 'custom' ? '填写 OpenAI 兼容的模型名称' : '选择默认使用的 DeepSeek 模型' }}
+              </p>
+            </div>
+            <SettingsSegmented
+              v-if="provider === 'deepseek'"
+              v-model="model"
+              :options="modelOptions"
+            />
+            <div v-else class="ai-field w-full sm:w-72 shrink-0">
+              <div class="ai-field-icon">
+                <Cpu :size="12" :stroke-width="1.5" :color="'var(--text-muted)'" />
+              </div>
+              <input
+                v-model="model"
+                type="text"
+                placeholder="输入模型名称"
+                class="ai-input ai-input--icon"
+              />
             </div>
           </div>
         </div>
-      </template>
 
-      <!-- ═══ Save & Test ═══ -->
-      <div class="flex flex-wrap items-center gap-3">
-        <button
-          @click="saveSettings"
-          :disabled="saving"
-          class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
-          :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+        <!-- Disabled hint -->
+        <div v-else class="px-5 pt-4 pb-5">
+          <div
+            class="rounded-lg px-4 py-3 text-[11px] leading-relaxed"
+            :style="{ backgroundColor: 'var(--bg-secondary)', color: 'var(--text-muted)' }"
+          >
+            当前已关闭 AI 补全。打开上方开关后，可配置服务提供商、API Key 与模型。
+          </div>
+        </div>
+
+        <!-- Actions -->
+        <div
+          class="px-5 py-3.5 border-t flex flex-wrap items-center gap-3"
+          :style="{ borderColor: 'var(--border-card)', backgroundColor: 'var(--bg-secondary)' }"
         >
-          <Loader2 v-if="saving" :size="12" :stroke-width="2" class="animate-spin" />
-          <Save v-else :size="12" :stroke-width="2" />
-          {{ saving ? '保存中...' : '保存 AI 设置' }}
-        </button>
-        <button
-          @click="testConnection"
-          :disabled="testing"
-          class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
-          :style="{ backgroundColor: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-text)' }"
-        >
-          <Loader2 v-if="testing" :size="12" :stroke-width="2" class="animate-spin" />
-          <Bot v-else :size="12" :stroke-width="2" />
-          {{ testing ? '测试中...' : '测试连接' }}
-        </button>
-        <span
-          v-if="toast"
-          class="text-[11px] font-semibold"
-          :style="{ color: toastType === 'error' ? '#EF4444' : '#22C55E' }"
-        >
-          {{ toast }}
-        </span>
-        <span
-          v-if="testResult"
-          class="text-[11px] font-semibold"
-          :style="{ color: testOk ? '#22C55E' : '#EF4444' }"
-        >
-          {{ testResult }}
-        </span>
+          <button
+            @click="saveSettings"
+            :disabled="saving"
+            class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
+            :style="{ background: 'var(--btn-primary-bg)', color: 'var(--btn-primary-text)' }"
+          >
+            <Loader2 v-if="saving" :size="12" :stroke-width="2" class="animate-spin" />
+            <Save v-else :size="12" :stroke-width="2" />
+            {{ saving ? '保存中...' : '保存设置' }}
+          </button>
+          <button
+            v-if="aiEnabled"
+            @click="testConnection"
+            :disabled="testing"
+            class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 disabled:opacity-50"
+            :style="{ backgroundColor: 'var(--btn-secondary-bg)', color: 'var(--btn-secondary-text)' }"
+          >
+            <Loader2 v-if="testing" :size="12" :stroke-width="2" class="animate-spin" />
+            <Bot v-else :size="12" :stroke-width="2" />
+            {{ testing ? '测试中...' : '测试连接' }}
+          </button>
+          <span
+            v-if="statusText"
+            class="flex items-center gap-1 text-[11px] font-semibold"
+            :style="{ color: statusIsError ? '#EF4444' : '#22C55E' }"
+          >
+            <AlertTriangle v-if="statusIsError" :size="12" :stroke-width="2" />
+            <CheckCircle2 v-else :size="12" :stroke-width="2" />
+            {{ statusText }}
+          </span>
+        </div>
       </div>
 
-      <!-- ═══ Permission note ═══ -->
-      <p class="text-[10px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-        仅超级管理员可配置此页面。普通用户还需要管理员在「用户 → 权限设置」中开启 AI 权限（can_use_ai），
-        且全局 AI 开关必须处于开启状态，AI 补全按钮才会显示。
+      <!-- Footnote -->
+      <p class="flex items-start gap-1.5 text-[10px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
+        <Info :size="12" :stroke-width="1.5" class="shrink-0 mt-[1px]" />
+        <span>
+          仅超级管理员可配置此页面。普通用户的 AI 权限可在「用户 → 权限设置」中单独调整
+          （跟随全局 / 允许 / 禁止），并在「站点设置 → 功能与权限」中控制全局开关。
+        </span>
       </p>
     </template>
   </div>
 </template>
+
+<style scoped>
+.ai-rows > * + * {
+  border-top: 1px solid var(--border-card);
+}
+
+.ai-field {
+  position: relative;
+}
+
+.ai-field-icon {
+  position: absolute;
+  inset-block: 0;
+  left: 0.75rem;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.ai-field-action {
+  position: absolute;
+  inset-block: 0;
+  right: 0.625rem;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  transition: opacity 200ms;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+.ai-field-action:hover {
+  opacity: 0.7;
+}
+
+.ai-input {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-input);
+  border-radius: 0.5rem;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  outline: none;
+  transition: border-color 200ms, box-shadow 200ms;
+}
+
+.ai-input:focus {
+  border-color: var(--border-input-focus);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.ai-input--icon {
+  padding-left: 2rem;
+}
+
+.ai-input--action {
+  padding-right: 2.25rem;
+}
+</style>

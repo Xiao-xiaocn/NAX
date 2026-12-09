@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS users (
   hide_default_nav INTEGER DEFAULT NULL,
   hide_nav_pref    INTEGER DEFAULT NULL,
   can_customize    INTEGER DEFAULT NULL,
-  can_use_ai       INTEGER NOT NULL DEFAULT 1,
+  can_use_ai       INTEGER NOT NULL DEFAULT 2, -- AI 权限：0=禁止 1=允许 2=跟随全局(user_ai_enabled)
   hover_enabled    INTEGER NOT NULL DEFAULT 1,
   hover_delay      INTEGER NOT NULL DEFAULT 500,
   password_hash    TEXT    NOT NULL,
@@ -119,6 +119,8 @@ ON CONFLICT (setting_key) DO NOTHING;
 INSERT INTO settings (setting_key, setting_value) VALUES ('user_customization_enabled', 'true')
 ON CONFLICT (setting_key) DO NOTHING;
 INSERT INTO settings (setting_key, setting_value) VALUES ('user_hide_default_nav_enabled', 'true')
+ON CONFLICT (setting_key) DO NOTHING;
+INSERT INTO settings (setting_key, setting_value) VALUES ('user_ai_enabled', 'true')
 ON CONFLICT (setting_key) DO NOTHING;
 INSERT INTO settings (setting_key, setting_value) VALUES ('allowed_email_domains', '')
 ON CONFLICT (setting_key) DO NOTHING;

@@ -4,7 +4,7 @@ import {
   X, Settings, User, Palette, LogIn, LogOut, UserPlus,
   Search, Check, EyeOff, Eye,
   MousePointerClick, Clock, LayoutGrid,
-  Monitor, Sun, Moon,
+  Monitor, Sun, Moon, Smartphone,
 } from '@lucide/vue'
 import CustomSelect from './CustomSelect.vue'
 import { useSidebar } from '../composables/useSidebar'
@@ -436,7 +436,10 @@ function handleLoginClick(tab) {
 
             <!-- Mobile -->
             <div class="space-y-1.5">
-              <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">📱 移动端</span>
+              <span class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+                <Smartphone :size="11" :stroke-width="1.5" />
+                移动端
+              </span>
               <div class="flex gap-1.5">
                 <button
                   v-for="opt in [
@@ -460,7 +463,10 @@ function handleLoginClick(tab) {
 
             <!-- Desktop -->
             <div class="space-y-1.5">
-              <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">🖥️ 桌面端</span>
+              <span class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+                <Monitor :size="11" :stroke-width="1.5" />
+                桌面端
+              </span>
               <div class="flex gap-1.5">
                 <button
                   v-for="opt in [
