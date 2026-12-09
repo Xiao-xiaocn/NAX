@@ -564,4 +564,8 @@ docker exec -it <容器名> npm run db:init
 
 ## License
 
-当前仓库未包含 LICENSE 文件。如需以开源方式分发，请自行补充许可证。
+本项目基于 [Apache License 2.0](LICENSE) 开源，Copyright 2026 Xiao-xiaocn。
+
+你可以自由使用、修改和分发本项目（包括商业用途），但需保留许可证与版权声明、
+在修改过的文件中标注变更，并附带 [LICENSE](LICENSE) 副本。Apache 2.0 同时包含
+明确的专利授权条款，详情见许可证原文。
