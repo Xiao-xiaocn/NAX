@@ -15,12 +15,18 @@ const loaded = ref(false)
 const error = ref('')
 const customizationEnabled = ref(true)  // will be set from API response
 let _fetching = false  // internal guard to prevent concurrent fetches
+let _refetchQueued = false  // re-run once after the in-flight fetch finishes (e.g. right after login)
 
 /**
  * Fetch nav data from API. Falls back to static data on failure.
  */
 async function fetchNavData() {
-  if (_fetching) return // Already fetching, skip duplicate
+  if (_fetching) {
+    // A request is already in flight — queue one more run so the latest
+    // auth state (login/logout) is always reflected.
+    _refetchQueued = true
+    return
+  }
   _fetching = true
   loading.value = true
   error.value = ''
@@ -59,6 +65,10 @@ async function fetchNavData() {
   } finally {
     loading.value = false
     _fetching = false
+    if (_refetchQueued) {
+      _refetchQueued = false
+      fetchNavData()
+    }
   }
 }
 

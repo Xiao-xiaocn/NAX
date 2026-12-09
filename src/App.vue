@@ -12,6 +12,7 @@ import { useSiteSettings } from './composables/useSiteSettings'
 import { useConfirm } from './composables/useConfirm'
 import StatusBar from './components/StatusBar.vue'
 import LoginForm from './components/LoginForm.vue'
+import GuestPrompt from './components/GuestPrompt.vue'
 import LeftSidebar from './components/LeftSidebar.vue'
 import RightSidebar from './components/RightSidebar.vue'
 import ConfirmModal from './components/ConfirmModal.vue'
@@ -41,8 +42,9 @@ provide('editMode', editMode)
 provide('siteSettings', siteSettings)
 provide('confirm', { confirm: confirmCtx.confirm, alert: confirmCtx.alert })
 
-// Click stats are scoped to the caller's visible links — refresh after login/logout
+// Refresh data that depends on the caller's identity after login/logout
 watch(() => auth.isLoggedIn.value, () => {
+  fetchNavData()
   clicks.fetchStats()
 })
 
@@ -97,6 +99,9 @@ onMounted(async () => {
 
     <!-- Login modal (via Teleport) -->
     <LoginForm />
+
+    <!-- First-visit prompt for guests (via Teleport) -->
+    <GuestPrompt />
 
     <!-- Confirm modal (replaces native confirm/alert) -->
     <ConfirmModal
