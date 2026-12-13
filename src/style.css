@@ -712,6 +712,32 @@
 }
 
 /* ============================================
+   Admin surface tokens — 管理面板跨主题中性色
+   避免高饱和主题色铺在大面积控件上（如表格头、标签栏）
+   ============================================ */
+:root {
+  --admin-chrome: rgba(20, 20, 24, 0.045);
+  --admin-hover: rgba(20, 20, 24, 0.055);
+  --admin-track: rgba(20, 20, 24, 0.08);
+  --admin-hairline: rgba(20, 20, 24, 0.09);
+  --positive: #15803D;
+  --positive-soft: rgba(21, 128, 61, 0.10);
+  --negative: #B91C1C;
+  --negative-soft: rgba(185, 28, 28, 0.10);
+}
+
+[data-mode="dark"] {
+  --admin-chrome: rgba(255, 255, 255, 0.055);
+  --admin-hover: rgba(255, 255, 255, 0.075);
+  --admin-track: rgba(255, 255, 255, 0.10);
+  --admin-hairline: rgba(255, 255, 255, 0.11);
+  --positive: #4ADE80;
+  --positive-soft: rgba(74, 222, 128, 0.14);
+  --negative: #F87171;
+  --negative-soft: rgba(248, 113, 113, 0.14);
+}
+
+/* ============================================
    Global Base Styles
    ============================================ */
 html {

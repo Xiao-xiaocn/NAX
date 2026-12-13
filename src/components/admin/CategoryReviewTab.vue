@@ -164,7 +164,7 @@ onMounted(fetchReviewCategories)
     </div>
 
     <!-- ═══ Status Tabs ═══ -->
-    <div class="flex items-center gap-1 p-1 rounded-xl w-fit" :style="{ backgroundColor: 'var(--bg-badge)' }">
+    <div class="flex items-center gap-1 p-1 rounded-xl w-fit" :style="{ backgroundColor: 'var(--admin-chrome)' }">
       <button
         v-for="tab in statusTabs"
         :key="tab.key"
@@ -210,7 +210,7 @@ onMounted(fetchReviewCategories)
     <!-- ═══ Category Table ═══ -->
     <div v-else class="overflow-x-auto rounded-[var(--radius-lg)] border" :style="{ borderColor: 'var(--border-card)' }">
       <table class="w-full text-left text-xs">
-        <thead :style="{ backgroundColor: 'var(--bg-badge)' }">
+        <thead :style="{ backgroundColor: 'var(--admin-chrome)' }">
           <tr>
             <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">分类</th>
             <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">创建者</th>

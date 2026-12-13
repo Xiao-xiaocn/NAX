@@ -29,6 +29,7 @@
       var isDark = mode==='dark' || (mode==='system' && prefersDark);
       var t = isDark ? dark : light;
       document.documentElement.setAttribute('data-theme',t);
+      document.documentElement.setAttribute('data-mode', isDark ? 'dark' : 'light');
       document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
       // Bridge background — prevents color flash before theme CSS loads
       var bg={apple:'#F5F5F7',sakura:'#FBF3EE',mint:'#F0F8F2','glass-light':'#FAF6F0',brutal:'#FFF8E7',midnight:'#0B0E1E',obsidian:'#09090A',glass:'#030711',cyberpunk:'#07070A',forest:'#050D08'};

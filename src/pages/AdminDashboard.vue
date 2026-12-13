@@ -9,7 +9,8 @@ import {
   SlidersHorizontal, Palette,
   Mail, Server, UserPlus, UserX, UserCog, Send,
   GripVertical, ChevronUp, ChevronDown, RotateCcw,
-  Link2, Zap,
+  ChevronLeft, ChevronRight, X,
+  Link2, Zap, ArrowUpRight, ArrowDownRight, Minus, Clock,
 } from '@lucide/vue'
 import NavEditorTab from '../components/admin/NavEditorTab.vue'
 import LinkReviewTab from '../components/admin/LinkReviewTab.vue'
@@ -17,6 +18,9 @@ import CategoryReviewTab from '../components/admin/CategoryReviewTab.vue'
 import AISettingsTab from '../components/admin/AISettingsTab.vue'
 import FullBackupRestore from '../components/admin/FullBackupRestore.vue'
 import SettingsSegmented from '../components/admin/SettingsSegmented.vue'
+import ClickDetailModal from '../components/admin/ClickDetailModal.vue'
+import IconRenderer from '../components/admin/IconRenderer.vue'
+import HoverTip from '../components/HoverTip.vue'
 import { useTheme } from '../composables/useTheme'
 
 const router = useRouter()
@@ -43,6 +47,8 @@ const tabs = computed(() => {
 const analytics = ref(null)
 const users = ref([])
 const clicks = ref([])
+const recentClicks = ref([])
+const analyticsUpdatedAt = ref(null)
 const loading = ref(true)
 const error = ref('')
 const activeTab = ref(window.location.hash?.slice(1) || 'overview')
@@ -59,7 +65,15 @@ watch([activeTab, isSuperAdmin], () => {
 }, { immediate: true })
 
 const userSearch = ref('')
-const clickLinkFilter = ref('')
+// ── Clicks pagination ──
+const CLICKS_PAGE_SIZE = 12
+const clickSearch = ref('')
+const clicksPage = ref(1)
+const clicksTotal = ref(0)
+const clicksLoading = ref(false)
+const showClickDetail = ref(false)
+const clickDetailLink = ref(null)
+const clicksPageCount = computed(() => Math.max(1, Math.ceil(clicksTotal.value / CLICKS_PAGE_SIZE)))
 // ── Permission editing modal ──
 const showPermsModal = ref(false)
 const selectedPermUser = ref(null)
@@ -221,11 +235,16 @@ const filteredUsers = computed(() => {
   )
 })
 
-const filteredClicks = computed(() => {
-  if (!clickLinkFilter.value) return clicks.value
-  const q = clickLinkFilter.value.toLowerCase()
-  return clicks.value.filter(c => c.link_id.toLowerCase().includes(q))
-})
+function authHeaders() {
+  const token = localStorage.getItem('nax-session')
+  if (!token) return {}
+  try {
+    const s = JSON.parse(token)
+    return s?.token ? { Authorization: `Bearer ${s.token}` } : {}
+  } catch {
+    return {}
+  }
+}
 
 // ── Methods ────────────────────────────────────
 
@@ -246,10 +265,9 @@ async function fetchAll() {
       ? fetch('/api/admin/settings', { headers })
       : Promise.resolve(null)
 
-    const [aRes, uRes, cRes, sRes] = await Promise.all([
+    const [aRes, uRes, sRes] = await Promise.all([
       fetch('/api/admin/analytics', { headers }),
       fetch('/api/admin/users', { headers }),
-      fetch('/api/admin/clicks?limit=100', { headers }),
       settingsPromise,
     ])
 
@@ -261,13 +279,13 @@ async function fetchAll() {
 
     if (!aRes.ok) throw new Error('Failed to fetch analytics')
     if (!uRes.ok) throw new Error('Failed to fetch users')
-    if (!cRes.ok) throw new Error('Failed to fetch clicks')
 
     analytics.value = await aRes.json()
+    analyticsUpdatedAt.value = new Date()
     const uData = await uRes.json()
     users.value = uData.users || []
-    const cData = await cRes.json()
-    clicks.value = cData.clicks || []
+
+    await Promise.all([fetchClicks(), fetchRecentClicks()])
 
     if (sRes && sRes.ok) {
       const sData = await sRes.json()
@@ -318,6 +336,66 @@ async function fetchAll() {
   } finally {
     loading.value = false
   }
+}
+
+async function fetchClicks() {
+  clicksLoading.value = true
+  try {
+    const params = new URLSearchParams({
+      limit: String(CLICKS_PAGE_SIZE),
+      offset: String((clicksPage.value - 1) * CLICKS_PAGE_SIZE),
+    })
+    const keyword = clickSearch.value.trim()
+    if (keyword) params.set('q', keyword)
+
+    const res = await fetch(`/api/admin/clicks?${params.toString()}`, { headers: authHeaders() })
+    if (!res.ok) throw new Error('Failed to fetch clicks')
+    const data = await res.json()
+    clicks.value = data.clicks || []
+    clicksTotal.value = data.total || 0
+
+    // 当前页超出范围时回退到最后一页（例如搜索或数据变化后）
+    if (clicks.value.length === 0 && clicksTotal.value > 0 && clicksPage.value > 1) {
+      clicksPage.value = Math.max(1, Math.ceil(clicksTotal.value / CLICKS_PAGE_SIZE))
+      return fetchClicks()
+    }
+  } catch (err) {
+    console.error('[AdminDashboard] clicks', err)
+  } finally {
+    clicksLoading.value = false
+  }
+}
+
+async function fetchRecentClicks() {
+  try {
+    const res = await fetch('/api/admin/clicks?limit=6&offset=0', { headers: authHeaders() })
+    if (!res.ok) throw new Error('Failed to fetch recent clicks')
+    const data = await res.json()
+    recentClicks.value = data.clicks || []
+  } catch (err) {
+    console.error('[AdminDashboard] recent clicks', err)
+  }
+}
+
+let clickSearchTimer = null
+watch(clickSearch, () => {
+  clearTimeout(clickSearchTimer)
+  clickSearchTimer = setTimeout(() => {
+    clicksPage.value = 1
+    fetchClicks()
+  }, 300)
+})
+
+function goClickPage(page) {
+  const target = Math.min(Math.max(1, page), clicksPageCount.value)
+  if (target === clicksPage.value) return
+  clicksPage.value = target
+  fetchClicks()
+}
+
+function openClickDetail(link) {
+  clickDetailLink.value = link
+  showClickDetail.value = true
 }
 
 async function saveAllSettings() {
@@ -567,6 +645,34 @@ function formatDate(d) {
   })
 }
 
+// 网址去掉协议与末尾斜杠，便于在表格中阅读
+function prettyUrl(url) {
+  if (!url) return ''
+  return url.replace(/^https?:\/\//i, '').replace(/\/$/, '')
+}
+
+// 用户代理提炼为「浏览器 · 系统」，完整 UA 通过悬停查看
+function parseUserAgent(ua) {
+  if (!ua) return ''
+  let os = ''
+  if (/Windows NT/i.test(ua)) os = 'Windows'
+  else if (/iPhone/i.test(ua)) os = 'iPhone'
+  else if (/iPad/i.test(ua)) os = 'iPad'
+  else if (/Android/i.test(ua)) os = 'Android'
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS'
+  else if (/Linux/i.test(ua)) os = 'Linux'
+
+  let browser = ''
+  if (/Edg\//i.test(ua)) browser = 'Edge'
+  else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera'
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox'
+  else if (/Chrome\//i.test(ua)) browser = 'Chrome'
+  else if (/Safari\//i.test(ua)) browser = 'Safari'
+  else if (/bot|spider|crawl|curl|python|wget/i.test(ua)) browser = 'Bot'
+
+  return [browser, os].filter(Boolean).join(' · ')
+}
+
 function formatDateAxis(d) {
   if (!d) return ''
   const dt = new Date(d)
@@ -589,7 +695,67 @@ const maxCountryCount = computed(() => {
   return countryDist.value[0]?.count || 1
 })
 
-// ── 7-day trend chart (DeepSeek-style area chart) ──
+// ── Overview: 数据卡片 / 环比 / 相对时间 ─────────────
+const analyticsUpdatedText = computed(() => {
+  if (!analyticsUpdatedAt.value) return ''
+  return analyticsUpdatedAt.value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+})
+
+function buildDelta(current, previous) {
+  const cur = Number(current) || 0
+  const prev = Number(previous) || 0
+  if (cur === prev) {
+    return { text: '持平', icon: Minus, color: 'var(--text-muted)', bg: 'var(--admin-chrome)' }
+  }
+  if (prev === 0) {
+    return { text: `+${cur}`, icon: ArrowUpRight, color: 'var(--positive)', bg: 'var(--positive-soft)' }
+  }
+  const pct = Math.round(((cur - prev) / prev) * 100)
+  if (pct === 0) {
+    return { text: '持平', icon: Minus, color: 'var(--text-muted)', bg: 'var(--admin-chrome)' }
+  }
+  return {
+    text: `${pct > 0 ? '+' : ''}${pct}%`,
+    icon: pct > 0 ? ArrowUpRight : ArrowDownRight,
+    color: pct > 0 ? 'var(--positive)' : 'var(--negative)',
+    bg: pct > 0 ? 'var(--positive-soft)' : 'var(--negative-soft)',
+  }
+}
+
+const statCards = computed(() => {
+  const ov = overview.value
+  return [
+    { key: 'total', label: '总点击', icon: MousePointerClick, value: ov.totalClicks || 0, caption: '全部历史' },
+    { key: 'today', label: '今日点击', icon: TrendingUp, value: ov.todayClicks || 0, delta: buildDelta(ov.todayClicks, ov.yesterdayClicks), caption: '较昨日' },
+    { key: 'week', label: '近 7 天点击', icon: Calendar, value: ov.weekClicks || 0, delta: buildDelta(ov.weekClicks, ov.prevWeekClicks), caption: '较前 7 天' },
+    { key: 'ips', label: '今日独立 IP', icon: Globe, value: ov.uniqueIPsToday || 0, delta: buildDelta(ov.uniqueIPsToday, ov.yesterdayUniqueIPs), caption: '较昨日' },
+    { key: 'users', label: '用户数', icon: Users, value: ov.totalUsers || 0, caption: '注册用户' },
+  ]
+})
+
+function sharePercent(count) {
+  const total = Number(overview.value.totalClicks) || 0
+  if (!total) return 0
+  return Math.round((Number(count) / total) * 100)
+}
+
+function formatRelative(value) {
+  if (!value) return ''
+  const time = new Date(value).getTime()
+  if (Number.isNaN(time)) return ''
+  const diff = Date.now() - time
+  const minute = 60_000
+  const hour = 3_600_000
+  const day = 86_400_000
+  if (diff < minute) return '刚刚'
+  if (diff < hour) return `${Math.floor(diff / minute)} 分钟前`
+  if (diff < day) return `${Math.floor(diff / hour)} 小时前`
+  if (diff < 2 * day) return '昨天'
+  if (diff < 7 * day) return `${Math.floor(diff / day)} 天前`
+  return formatDate(value)
+}
+
+// ── 7-day trend chart (柱状图，按天展示更直观) ──
 const CHART_W = 700
 const CHART_H = 220
 const CHART_PAD_TOP = 10
@@ -599,7 +765,6 @@ const chartHoverIndex = ref(-1)
 const chartValues = computed(() => dailyTimeline.value.map(d => d.count))
 const chartTotal = computed(() => chartValues.value.reduce((sum, v) => sum + v, 0))
 const chartMaxCount = computed(() => (chartValues.value.length ? Math.max(...chartValues.value) : 0))
-const chartMinCount = computed(() => (chartValues.value.length ? Math.min(...chartValues.value) : 0))
 
 // Pick a readable integer step so we always have 3 gridlines + baseline
 const chartStep = computed(() => {
@@ -614,56 +779,39 @@ const chartStep = computed(() => {
 const chartYMax = computed(() => chartStep.value * 3)
 const chartTicks = computed(() => [3, 2, 1, 0].map(k => k * chartStep.value))
 
-const chartPoints = computed(() => {
+const chartBars = computed(() => {
   const values = chartValues.value
   const n = values.length
+  if (!n) return []
   const yMax = chartYMax.value || 1
   const plotH = CHART_H - CHART_PAD_TOP - CHART_PAD_BOTTOM
+  const slot = CHART_W / n
+  const barW = Math.min(44, slot * 0.5)
   return values.map((count, i) => {
-    const y = CHART_PAD_TOP + (1 - count / yMax) * plotH
+    const height = Math.max((count / yMax) * plotH, 3)
+    const x = i * slot + (slot - barW) / 2
+    const y = CHART_H - CHART_PAD_BOTTOM - height
     return {
-      x: n <= 1 ? CHART_W / 2 : (i / (n - 1)) * CHART_W,
-      y,
-      xPct: n <= 1 ? 50 : (i / (n - 1)) * 100,
+      i, count, x, y, w: barW, h: height,
+      xPct: ((i + 0.5) / n) * 100,
       yPct: (y / CHART_H) * 100,
+      today: i === n - 1,
     }
   })
 })
 
-const chartLinePath = computed(() => {
-  const points = chartPoints.value
-  if (points.length === 0) return ''
-  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`
-  let path = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`
-  for (let i = 1; i < points.length; i++) {
-    const prev = points[i - 1]
-    const cur = points[i]
-    const midX = ((prev.x + cur.x) / 2).toFixed(2)
-    path += ` C ${midX} ${prev.y.toFixed(2)}, ${midX} ${cur.y.toFixed(2)}, ${cur.x.toFixed(2)} ${cur.y.toFixed(2)}`
-  }
-  return path
-})
-
-const chartAreaPath = computed(() => {
-  const points = chartPoints.value
-  if (points.length === 0) return ''
-  return `${chartLinePath.value} L ${points[points.length - 1].x.toFixed(2)} ${CHART_H} L ${points[0].x.toFixed(2)} ${CHART_H} Z`
-})
-
-const chartLastPoint = computed(() => chartPoints.value[chartPoints.value.length - 1] || null)
-
 const chartHoveredDay = computed(() =>
   chartHoverIndex.value >= 0 ? dailyTimeline.value[chartHoverIndex.value] || null : null,
 )
-const chartHoveredPoint = computed(() =>
-  chartHoverIndex.value >= 0 ? chartPoints.value[chartHoverIndex.value] || null : null,
+const chartHoveredBar = computed(() =>
+  chartHoverIndex.value >= 0 ? chartBars.value[chartHoverIndex.value] || null : null,
 )
 
 const chartTooltipStyle = computed(() => {
-  const point = chartHoveredPoint.value
-  if (!point) return {}
-  const left = Math.min(84, Math.max(16, point.xPct))
-  const top = Math.max(30, point.yPct - 4)
+  const bar = chartHoveredBar.value
+  if (!bar) return {}
+  const left = Math.min(86, Math.max(14, bar.xPct))
+  const top = Math.max(24, bar.yPct - 3)
   return {
     left: `${left}%`,
     top: `${top}%`,
@@ -704,7 +852,7 @@ onMounted(() => {
 
     <!-- ═══ Error State ═══ -->
     <div v-else-if="error" class="flex flex-col items-center justify-center py-20 gap-4">
-      <div class="p-4 rounded-full" :style="{ backgroundColor: 'var(--bg-badge)' }">
+      <div class="p-4 rounded-full" :style="{ backgroundColor: 'var(--admin-chrome)' }">
         <AlertTriangle :size="28" :stroke-width="1.5" :color="'var(--text-muted)'" />
       </div>
       <p class="text-sm font-semibold" :style="{ color: 'var(--text-secondary)' }">{{ error }}</p>
@@ -743,7 +891,7 @@ onMounted(() => {
       <div
         id="admin-tabs"
         class="flex items-center gap-1 p-1 rounded-xl overflow-x-auto flex-nowrap max-w-full no-scrollbar -mx-2 px-2"
-        :style="{ backgroundColor: 'var(--bg-badge)', WebkitOverflowScrolling: 'touch' }"
+        :style="{ backgroundColor: 'var(--admin-chrome)', WebkitOverflowScrolling: 'touch' }"
       >
         <button
           v-for="tab in tabs"
@@ -764,245 +912,284 @@ onMounted(() => {
       <!-- ═══════════ OVERVIEW TAB ═══════════ -->
       <template v-if="activeTab === 'overview'">
       <section>
-        <div class="flex items-center gap-2 mb-4">
-          <BarChart3 :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-          <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
-            数据概览
-          </h2>
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div class="flex items-center gap-2">
+            <BarChart3 :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
+            <h2 class="text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">
+              数据概览
+            </h2>
+          </div>
+          <span v-if="analyticsUpdatedText" class="text-[10px] font-medium tabular-nums" :style="{ color: 'var(--text-muted)' }">
+            更新于 {{ analyticsUpdatedText }}
+          </span>
         </div>
 
         <!-- Stats Cards -->
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <div
-            v-for="stat in [
-              { label: '总点击', value: overview.totalClicks?.toLocaleString() || '0', icon: MousePointerClick },
-              { label: '今日点击', value: overview.todayClicks?.toLocaleString() || '0', icon: TrendingUp },
-              { label: '7天点击', value: overview.weekClicks?.toLocaleString() || '0', icon: Calendar },
-              { label: '用户数', value: overview.totalUsers?.toLocaleString() || '0', icon: Users },
-              { label: '今日独立IP', value: overview.uniqueIPsToday?.toLocaleString() || '0', icon: Globe },
-            ]"
-            :key="stat.label"
-            class="p-4 rounded-[var(--radius-lg)] border transition-all duration-300"
+            v-for="card in statCards"
+            :key="card.key"
+            class="p-4 rounded-[var(--radius-lg)] border transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[var(--shadow-card-hover)]"
             :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }"
           >
-            <div class="flex items-center gap-2 mb-2">
-              <component :is="stat.icon" :size="14" :stroke-width="1.5" :color="'var(--text-muted)'" />
-              <span class="text-[10px] font-semibold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">{{ stat.label }}</span>
+            <div class="flex items-start justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-[0.08em] leading-4" :style="{ color: 'var(--text-muted)' }">
+                {{ card.label }}
+              </span>
+              <span class="w-7 h-7 rounded-[9px] flex items-center justify-center shrink-0"
+                :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }">
+                <component :is="card.icon" :size="13" :stroke-width="1.8" />
+              </span>
             </div>
-            <p class="text-2xl font-black tabular-nums" :style="{ color: 'var(--text-primary)' }">{{ stat.value }}</p>
+            <p class="mt-2 text-[26px] leading-none font-black tabular-nums tracking-tight" :style="{ color: 'var(--text-primary)' }">
+              {{ card.value.toLocaleString() }}
+            </p>
+            <div class="mt-2.5 flex items-center gap-1.5 min-h-[16px]">
+              <span v-if="card.delta" class="inline-flex items-center gap-0.5 px-1.5 py-[2px] rounded-full text-[10px] font-bold leading-none"
+                :style="{ backgroundColor: card.delta.bg, color: card.delta.color }">
+                <component :is="card.delta.icon" :size="9" :stroke-width="3" />
+                {{ card.delta.text }}
+              </span>
+              <span class="text-[10px] font-medium" :style="{ color: 'var(--text-muted)' }">{{ card.caption }}</span>
+            </div>
           </div>
         </div>
 
-        <!-- Charts Grid -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-5">
-          <!-- Link ranking -->
-          <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+        <!-- Dashboard Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-5 gap-5 mt-5">
+          <!-- 7-day trend -->
+          <div class="lg:col-span-3 p-5 rounded-[var(--radius-lg)] border space-y-4"
             :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-            <h3 class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
-              <Link2 :size="12" :stroke-width="2" :color="'var(--text-muted)'" />
-              链接点击排行
-            </h3>
-            <div v-if="linkStats.length === 0" class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无点击数据</div>
-            <div v-else class="space-y-2.5">
-              <div v-for="(item, i) in linkStats.slice(0, 15)" :key="item.link_id" class="flex items-center gap-3">
-                <span class="w-5 text-right text-[10px] font-mono font-bold tabular-nums" :style="{ color: i < 3 ? 'var(--accent)' : 'var(--text-muted)' }">#{{ i + 1 }}</span>
-                <span class="text-xs font-medium truncate flex-1 min-w-0" :style="{ color: 'var(--text-primary)' }">{{ item.link_id }}</span>
-                <div class="flex-1 max-w-[120px] h-5 rounded-md relative overflow-hidden" :style="{ backgroundColor: 'var(--bg-badge)' }">
-                  <div class="absolute inset-y-0 left-0 rounded-md transition-all duration-500"
-                    :style="{ width: Math.round((item.count / maxLinkCount) * 100) + '%', backgroundColor: i < 3 ? 'var(--accent)' : 'var(--text-muted)', opacity: i < 3 ? 0.8 : 0.35 }"></div>
+            <div class="flex items-end justify-between gap-3">
+              <h3 class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
+                <TrendingUp :size="12" :stroke-width="2" :color="'var(--text-muted)'" />
+                点击趋势
+                <span class="ml-1 text-sm font-mono font-black tabular-nums" :style="{ color: 'var(--text-primary)' }">{{ chartTotal.toLocaleString() }}</span>
+              </h3>
+              <span class="text-[10px] font-semibold" :style="{ color: 'var(--text-muted)' }">近 7 天 · 峰值 {{ chartMaxCount }}</span>
+            </div>
+            <div v-if="dailyTimeline.length === 0" class="text-xs py-12 text-center" :style="{ color: 'var(--text-muted)' }">暂无数据</div>
+            <div v-else>
+              <div class="flex gap-3">
+                <!-- Y-axis labels -->
+                <div class="flex flex-col justify-between h-48 py-0.5 shrink-0">
+                  <span
+                    v-for="tick in chartTicks"
+                    :key="'tick' + tick"
+                    class="text-[10px] font-mono tabular-nums leading-none text-right w-7"
+                    :style="{ color: 'var(--text-muted)' }"
+                  >{{ tick }}</span>
                 </div>
-                <span class="text-[11px] font-mono font-bold tabular-nums w-12 text-right" :style="{ color: 'var(--text-secondary)' }">{{ item.count }}</span>
+
+                <!-- Plot area -->
+                <div class="relative flex-1 h-48" @mouseleave="chartHoverIndex = -1">
+                  <svg
+                    class="absolute inset-0 w-full h-full"
+                    :viewBox="`0 0 ${CHART_W} ${CHART_H}`"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <line
+                      v-for="tick in chartTicks"
+                      :key="'grid' + tick"
+                      x1="0"
+                      :x2="CHART_W"
+                      :y1="CHART_PAD_TOP + (1 - tick / chartYMax) * (CHART_H - CHART_PAD_TOP - CHART_PAD_BOTTOM)"
+                      :y2="CHART_PAD_TOP + (1 - tick / chartYMax) * (CHART_H - CHART_PAD_TOP - CHART_PAD_BOTTOM)"
+                      stroke="var(--divider-color)"
+                      stroke-width="1"
+                      stroke-dasharray="4 6"
+                      vector-effect="non-scaling-stroke"
+                    />
+                    <rect
+                      v-for="bar in chartBars"
+                      :key="'bar' + bar.i"
+                      :x="bar.x"
+                      :y="bar.y"
+                      :width="bar.w"
+                      :height="bar.h"
+                      rx="5"
+                      fill="var(--accent)"
+                      :fill-opacity="chartHoverIndex === bar.i ? 1 : bar.today ? 0.85 : bar.count === 0 ? 0.12 : 0.32"
+                    />
+                  </svg>
+
+                  <!-- Hover hit areas -->
+                  <div class="absolute inset-0 flex">
+                    <div
+                      v-for="(day, i) in dailyTimeline"
+                      :key="'hit' + i"
+                      class="h-full flex-1 cursor-pointer"
+                      @mouseenter="chartHoverIndex = i"
+                      @mousemove="chartHoverIndex = i"
+                    ></div>
+                  </div>
+
+                  <!-- Tooltip -->
+                  <div
+                    v-if="chartHoveredDay"
+                    class="pointer-events-none absolute z-20 min-w-[150px] rounded-2xl px-3.5 py-2.5"
+                    :style="{
+                      ...chartTooltipStyle,
+                      backgroundColor: 'rgba(18, 18, 20, 0.96)',
+                      color: '#FFFFFF',
+                      boxShadow: '0 12px 30px rgba(0, 0, 0, 0.35)',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                    }"
+                  >
+                    <p class="text-[11px] font-bold tracking-wide">{{ formatDateTooltip(chartHoveredDay.date) }}</p>
+                    <div class="flex items-center justify-between gap-6 mt-1.5">
+                      <span class="text-[10px]" style="color: rgba(255, 255, 255, 0.55)">点击次数</span>
+                      <span class="text-sm font-mono font-black tabular-nums">{{ chartHoveredDay.count.toLocaleString() }}</span>
+                    </div>
+                  </div>
+                </div>
               </div>
+
+              <!-- X-axis labels -->
+              <div class="flex gap-3 mt-2">
+                <div class="w-7 shrink-0"></div>
+                <div class="flex-1 relative h-[18px]">
+                  <span
+                    v-for="(day, i) in dailyTimeline"
+                    :key="'date' + i"
+                    class="absolute top-0 text-[10px] font-mono tabular-nums whitespace-nowrap px-1 py-0.5 rounded transition-colors"
+                    :style="{
+                      left: ((i + 0.5) / dailyTimeline.length) * 100 + '%',
+                      transform: 'translateX(-50%)',
+                      color: (chartHoverIndex === i || (chartHoverIndex < 0 && i === dailyTimeline.length - 1)) ? 'var(--accent)' : 'var(--text-muted)',
+                      backgroundColor: (chartHoverIndex === i || (chartHoverIndex < 0 && i === dailyTimeline.length - 1)) ? 'var(--accent-soft)' : 'transparent',
+                      fontWeight: 700,
+                    }"
+                  >{{ formatDateAxis(day.date) }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Link ranking -->
+          <div class="lg:col-span-2 p-5 rounded-[var(--radius-lg)] border"
+            :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h3 class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
+                <Link2 :size="12" :stroke-width="2" :color="'var(--text-muted)'" />
+                链接点击排行
+              </h3>
+              <button
+                v-if="linkStats.length > 0"
+                @click="activeTab = 'clicks'"
+                class="flex items-center gap-0.5 text-[10px] font-bold cursor-pointer transition-opacity duration-150 hover:opacity-70"
+                :style="{ color: 'var(--accent)' }"
+              >
+                全部记录
+                <ChevronRight :size="11" :stroke-width="2.5" />
+              </button>
+            </div>
+            <div v-if="linkStats.length === 0" class="text-xs py-12 text-center" :style="{ color: 'var(--text-muted)' }">暂无点击数据</div>
+            <div v-else class="space-y-0.5">
+              <HoverTip v-for="(item, i) in linkStats.slice(0, 6)" :key="item.link_id" :max-width="340">
+                <template #content>
+                  <span class="tip-url">{{ item.link_url || '链接已删除' }}</span>
+                  <span class="tip-meta">ID: {{ item.link_id }} · 点击查看点击记录</span>
+                </template>
+                <button
+                  type="button"
+                  @click="openClickDetail({ id: item.link_id, title: item.link_title || item.link_id, url: item.link_url || '' })"
+                  class="flex items-center gap-2.5 w-full text-left px-1.5 -mx-1.5 py-1.5 rounded-lg cursor-pointer transition-colors duration-150 hover:bg-[var(--admin-hover)] group"
+                >
+                  <span class="w-4 text-right text-[10px] font-mono font-bold tabular-nums shrink-0" :style="{ color: i < 3 ? 'var(--accent)' : 'var(--text-muted)' }">{{ i + 1 }}</span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-xs font-semibold truncate group-hover:underline" :style="{ color: 'var(--text-primary)' }">{{ item.link_title || item.link_id }}</span>
+                    <span class="block text-[10px] font-mono truncate" :style="{ color: 'var(--text-muted)' }">{{ item.link_id }}</span>
+                  </span>
+                  <div class="w-16 sm:w-20 h-1.5 rounded-full overflow-hidden shrink-0" :style="{ backgroundColor: 'var(--admin-track)' }">
+                    <div class="h-full rounded-full transition-all duration-500"
+                      :style="{ width: Math.round((item.count / maxLinkCount) * 100) + '%', backgroundColor: i < 3 ? 'var(--accent)' : 'var(--text-muted)', opacity: i < 3 ? 0.95 : 0.5 }"></div>
+                  </div>
+                  <span class="w-[70px] text-right shrink-0 text-[10px] font-mono tabular-nums" :style="{ color: 'var(--text-muted)' }">
+                    <b :style="{ color: 'var(--text-primary)' }">{{ item.count }}</b> · {{ sharePercent(item.count) }}%
+                  </span>
+                </button>
+              </HoverTip>
             </div>
           </div>
 
           <!-- Country distribution -->
-          <div class="p-5 rounded-[var(--radius-lg)] border space-y-4"
+          <div class="lg:col-span-2 p-5 rounded-[var(--radius-lg)] border"
             :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-            <h3 class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
-              <Globe :size="12" :stroke-width="2" :color="'var(--text-muted)'" />
-              访问者国家/地区分布
-            </h3>
-            <div v-if="countryDist.length === 0" class="space-y-2">
-              <p class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无国家数据 — 访问者 IP 将自动解析地理位置</p>
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h3 class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
+                <Globe :size="12" :stroke-width="2" :color="'var(--text-muted)'" />
+                访问地区
+              </h3>
+              <span class="text-[10px] font-semibold" :style="{ color: 'var(--text-muted)' }">共 {{ countryDist.length }} 个地区</span>
             </div>
-            <div v-else class="space-y-2.5">
-              <div v-for="(item, i) in countryDist" :key="item.country" class="flex items-center gap-3">
-                <span class="text-xs font-medium truncate w-20" :style="{ color: 'var(--text-primary)' }">{{ item.country }}</span>
-                <div class="flex-1 h-5 rounded-md relative overflow-hidden" :style="{ backgroundColor: 'var(--bg-badge)' }">
-                  <div class="absolute inset-y-0 left-0 rounded-md transition-all duration-500"
-                    :style="{ width: Math.round((item.count / maxCountryCount) * 100) + '%', backgroundColor: 'var(--accent)', opacity: 0.15 + (i < 5 ? 0.55 - i * 0.08 : 0.08) }"></div>
+            <div v-if="countryDist.length === 0" class="text-xs py-12 text-center" :style="{ color: 'var(--text-muted)' }">暂无地区数据</div>
+            <div v-else class="space-y-2">
+              <div v-for="(item, i) in countryDist.slice(0, 7)" :key="item.country" class="flex items-center gap-2.5">
+                <HoverTip class="w-24 shrink-0" :content="item.country" :max-width="260">
+                  <span class="block text-[11px] font-medium truncate" :style="{ color: 'var(--text-primary)' }">{{ item.country }}</span>
+                </HoverTip>
+                <div class="flex-1 h-1.5 rounded-full overflow-hidden" :style="{ backgroundColor: 'var(--admin-track)' }">
+                  <div class="h-full rounded-full transition-all duration-500"
+                    :style="{ width: Math.round((item.count / maxCountryCount) * 100) + '%', backgroundColor: 'var(--accent)', opacity: Math.max(0.35, 1 - i * 0.12) }"></div>
                 </div>
-                <span class="text-[11px] font-mono font-bold tabular-nums w-12 text-right" :style="{ color: 'var(--text-secondary)' }">{{ item.count }}</span>
+                <span class="w-[70px] text-right shrink-0 text-[10px] font-mono tabular-nums" :style="{ color: 'var(--text-muted)' }">
+                  <b :style="{ color: 'var(--text-primary)' }">{{ item.count }}</b> · {{ sharePercent(item.count) }}%
+                </span>
               </div>
+            </div>
+          </div>
+
+          <!-- Recent clicks -->
+          <div class="lg:col-span-3 p-5 rounded-[var(--radius-lg)] border"
+            :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h3 class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
+                <Clock :size="12" :stroke-width="2" :color="'var(--text-muted)'" />
+                最近点击
+              </h3>
+              <button
+                @click="activeTab = 'clicks'"
+                class="flex items-center gap-0.5 text-[10px] font-bold cursor-pointer transition-opacity duration-150 hover:opacity-70"
+                :style="{ color: 'var(--accent)' }"
+              >
+                查看全部
+                <ChevronRight :size="11" :stroke-width="2.5" />
+              </button>
+            </div>
+            <div v-if="recentClicks.length === 0" class="text-xs py-12 text-center" :style="{ color: 'var(--text-muted)' }">暂无点击记录</div>
+            <div v-else class="space-y-0.5">
+              <button
+                v-for="c in recentClicks"
+                :key="c.id"
+                type="button"
+                @click="openClickDetail({ id: c.link_id, title: c.link_title || c.link_id, url: c.link_url || '' })"
+                class="flex items-center gap-3 w-full text-left px-1.5 -mx-1.5 py-1.5 rounded-lg cursor-pointer transition-colors duration-150 hover:bg-[var(--admin-hover)] group"
+              >
+                <span class="w-7 h-7 rounded-[9px] border flex items-center justify-center shrink-0 overflow-hidden"
+                  :style="{ backgroundColor: 'var(--admin-chrome)', borderColor: 'var(--border-card)', color: 'var(--text-muted)' }">
+                  <IconRenderer :url="c.link_url" :size="14" icon="Globe" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-xs font-semibold truncate group-hover:underline" :style="{ color: 'var(--text-primary)' }">
+                    {{ c.link_title || c.link_id }}
+                  </span>
+                  <span class="block text-[10px] font-mono truncate" :style="{ color: 'var(--text-muted)' }">
+                    {{ prettyUrl(c.link_url) || c.link_id }}
+                  </span>
+                </span>
+                <span class="shrink-0 text-[10px] font-medium truncate max-w-[110px]" :style="{ color: 'var(--text-muted)' }">
+                  {{ c.country || '未知地区' }}
+                </span>
+                <span class="shrink-0 text-[10px] font-mono tabular-nums w-14 text-right" :style="{ color: 'var(--text-muted)' }">
+                  {{ formatRelative(c.created_at) }}
+                </span>
+              </button>
             </div>
           </div>
         </div>
 
-        <!-- Daily Timeline -->
-        <div class="p-5 rounded-[var(--radius-lg)] border space-y-4 mt-5"
-          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
-          <div class="flex items-end justify-between gap-3">
-            <h3 class="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider" :style="{ color: 'var(--text-secondary)' }">
-              <TrendingUp :size="12" :stroke-width="2" :color="'var(--text-muted)'" />
-              点击次数
-              <span class="ml-1 text-sm font-mono font-black tabular-nums" :style="{ color: 'var(--text-primary)' }">{{ chartTotal.toLocaleString() }}</span>
-            </h3>
-            <span class="text-[10px] font-mono font-semibold" :style="{ color: 'var(--text-muted)' }">
-              最高 {{ chartMaxCount }} · 最低 {{ chartMinCount }}
-            </span>
-          </div>
-          <div v-if="dailyTimeline.length === 0" class="text-xs" :style="{ color: 'var(--text-muted)' }">暂无数据</div>
-          <div v-else>
-            <div class="flex gap-3">
-              <!-- Y-axis labels -->
-              <div class="flex flex-col justify-between h-52 py-0.5 shrink-0">
-                <span
-                  v-for="tick in chartTicks"
-                  :key="'tick' + tick"
-                  class="text-[10px] font-mono tabular-nums leading-none text-right w-7"
-                  :style="{ color: 'var(--text-muted)' }"
-                >{{ tick }}</span>
-              </div>
-
-              <!-- Plot area -->
-              <div class="relative flex-1 h-52" @mouseleave="chartHoverIndex = -1">
-                <svg
-                  class="absolute inset-0 w-full h-full"
-                  :viewBox="`0 0 ${CHART_W} ${CHART_H}`"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  <defs>
-                    <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.35" />
-                      <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02" />
-                    </linearGradient>
-                  </defs>
-
-                  <!-- Gridlines -->
-                  <line
-                    v-for="tick in chartTicks"
-                    :key="'grid' + tick"
-                    x1="0"
-                    :x2="CHART_W"
-                    :y1="CHART_PAD_TOP + (1 - tick / chartYMax) * (CHART_H - CHART_PAD_TOP - CHART_PAD_BOTTOM)"
-                    :y2="CHART_PAD_TOP + (1 - tick / chartYMax) * (CHART_H - CHART_PAD_TOP - CHART_PAD_BOTTOM)"
-                    stroke="var(--divider-color)"
-                    stroke-width="1"
-                    stroke-dasharray="4 6"
-                    vector-effect="non-scaling-stroke"
-                  />
-
-                  <!-- Area + line -->
-                  <path :d="chartAreaPath" fill="url(#trendAreaGrad)" />
-                  <path
-                    :d="chartLinePath"
-                    fill="none"
-                    stroke="var(--accent)"
-                    stroke-width="2.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    vector-effect="non-scaling-stroke"
-                  />
-
-                  <!-- Last-day guide -->
-                  <line
-                    v-if="chartLastPoint"
-                    :x1="chartLastPoint.x"
-                    :x2="chartLastPoint.x"
-                    :y1="CHART_PAD_TOP"
-                    :y2="CHART_H - CHART_PAD_BOTTOM"
-                    stroke="var(--accent)"
-                    stroke-width="1"
-                    stroke-dasharray="3 5"
-                    opacity="0.45"
-                    vector-effect="non-scaling-stroke"
-                  />
-                </svg>
-
-                <!-- Hover hit areas -->
-                <div class="absolute inset-0 flex">
-                  <div
-                    v-for="(day, i) in dailyTimeline"
-                    :key="'hit' + i"
-                    class="h-full flex-1 cursor-crosshair"
-                    @mouseenter="chartHoverIndex = i"
-                    @mousemove="chartHoverIndex = i"
-                  ></div>
-                </div>
-
-                <!-- Last point dot -->
-                <span
-                  v-if="chartLastPoint && chartHoverIndex < 0"
-                  class="absolute w-2 h-2 rounded-full pointer-events-none"
-                  :style="{
-                    left: chartLastPoint.xPct + '%',
-                    top: chartLastPoint.yPct + '%',
-                    transform: 'translate(-50%, -50%)',
-                    backgroundColor: 'var(--accent)',
-                    boxShadow: '0 0 0 3px var(--accent-soft)',
-                  }"
-                ></span>
-
-                <!-- Hovered point dot -->
-                <span
-                  v-if="chartHoveredPoint"
-                  class="absolute w-2.5 h-2.5 rounded-full pointer-events-none"
-                  :style="{
-                    left: chartHoveredPoint.xPct + '%',
-                    top: chartHoveredPoint.yPct + '%',
-                    transform: 'translate(-50%, -50%)',
-                    backgroundColor: 'var(--accent)',
-                    boxShadow: '0 0 0 4px var(--accent-soft)',
-                  }"
-                ></span>
-
-                <!-- Tooltip -->
-                <div
-                  v-if="chartHoveredDay"
-                  class="pointer-events-none absolute z-20 min-w-[160px] rounded-2xl px-4 py-3"
-                  :style="{
-                    ...chartTooltipStyle,
-                    backgroundColor: 'rgba(18, 18, 20, 0.96)',
-                    color: '#FFFFFF',
-                    boxShadow: '0 12px 30px rgba(0, 0, 0, 0.35)',
-                    border: '1px solid rgba(255, 255, 255, 0.08)',
-                  }"
-                >
-                  <p class="text-[11px] font-bold tracking-wide">{{ formatDateTooltip(chartHoveredDay.date) }}</p>
-                  <div class="flex items-center justify-between gap-6 mt-2">
-                    <span class="text-[10px]" style="color: rgba(255, 255, 255, 0.55)">点击次数</span>
-                    <span class="text-sm font-mono font-black tabular-nums">{{ chartHoveredDay.count.toLocaleString() }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- X-axis labels -->
-            <div class="flex gap-3 mt-2">
-              <div class="w-7 shrink-0"></div>
-              <div class="flex-1 relative h-[18px]">
-                <span
-                  v-for="(day, i) in dailyTimeline"
-                  :key="'date' + i"
-                  class="absolute top-0 text-[10px] font-mono tabular-nums whitespace-nowrap px-1 py-0.5 rounded transition-colors"
-                  :style="{
-                    left: (dailyTimeline.length <= 1 ? 50 : (i / (dailyTimeline.length - 1)) * 100) + '%',
-                    transform: i === 0
-                      ? 'translateX(0)'
-                      : i === dailyTimeline.length - 1
-                        ? 'translateX(-100%)'
-                        : 'translateX(-50%)',
-                    color: (chartHoverIndex === i || (chartHoverIndex < 0 && i === dailyTimeline.length - 1)) ? 'var(--accent)' : 'var(--text-muted)',
-                    backgroundColor: (chartHoverIndex === i || (chartHoverIndex < 0 && i === dailyTimeline.length - 1)) ? 'var(--accent-soft)' : 'transparent',
-                    fontWeight: 700,
-                  }"
-                >{{ formatDateAxis(day.date) }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
       </template>
 
@@ -1104,7 +1291,7 @@ onMounted(() => {
 
         <div class="overflow-x-auto rounded-[var(--radius-lg)] border" :style="{ borderColor: 'var(--border-card)' }">
           <table class="w-full text-left text-xs">
-            <thead :style="{ backgroundColor: 'var(--bg-badge)' }">
+            <thead :style="{ backgroundColor: 'var(--admin-chrome)' }">
               <tr>
                 <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">ID</th>
                 <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">用户名</th>
@@ -1193,45 +1380,150 @@ onMounted(() => {
           </h2>
         </div>
 
-        <div class="flex items-center gap-2 px-3 py-2 rounded-lg border w-full max-w-sm mb-3"
-          :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }">
-          <Search :size="13" :stroke-width="1.5" :color="'var(--text-muted)'" />
-          <input v-model="clickLinkFilter" type="text" placeholder="按链接 ID 筛选..."
-            class="flex-1 bg-transparent outline-none text-xs"
-            :style="{ color: 'var(--text-primary)' }" />
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div class="search-field flex items-center gap-2 px-3.5 h-9 rounded-full border w-full max-w-xs transition-all duration-200"
+            :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }">
+            <Search :size="13" :stroke-width="1.8" :color="'var(--text-muted)'" class="shrink-0" />
+            <input v-model="clickSearch" type="text" placeholder="搜索名称、ID 或网址"
+              class="flex-1 min-w-0 bg-transparent outline-none text-xs"
+              :style="{ color: 'var(--text-primary)' }" />
+            <Loader2 v-if="clicksLoading" :size="12" :stroke-width="2" class="animate-spin shrink-0" :color="'var(--text-muted)'" />
+            <button v-else-if="clickSearch" @click="clickSearch = ''"
+              class="w-4 h-4 flex items-center justify-center rounded-full shrink-0 cursor-pointer transition-colors duration-150 hover:bg-[var(--admin-hover)]"
+              :style="{ color: 'var(--text-muted)' }" aria-label="清空搜索">
+              <X :size="12" :stroke-width="2.2" />
+            </button>
+          </div>
         </div>
 
-        <div class="overflow-x-auto rounded-[var(--radius-lg)] border" :style="{ borderColor: 'var(--border-card)' }">
-          <table class="w-full text-left text-xs">
-            <thead :style="{ backgroundColor: 'var(--bg-badge)' }">
-              <tr>
-                <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">ID</th>
-                <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">链接</th>
-                <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">IP 地址</th>
-                <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">国家</th>
-                <th class="px-4 py-3 font-bold uppercase tracking-wider hidden lg:table-cell" :style="{ color: 'var(--text-muted)' }">User-Agent</th>
-                <th class="px-4 py-3 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="click in filteredClicks" :key="click.id" class="border-t transition-colors duration-150" :style="{ borderColor: 'var(--border-card)' }">
-                <td class="px-4 py-2.5 font-mono tabular-nums" :style="{ color: 'var(--text-muted)' }">{{ click.id }}</td>
-                <td class="px-4 py-2.5 font-semibold max-w-[120px] truncate" :style="{ color: 'var(--text-primary)' }">{{ click.link_id }}</td>
-                <td class="px-4 py-2.5 font-mono text-[11px]" :style="{ color: 'var(--text-secondary)' }">{{ click.ip_address }}</td>
-                <td class="px-4 py-2.5">
-                  <span v-if="click.country" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                    :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }">{{ click.country }}</span>
-                  <span v-else class="text-[10px]" :style="{ color: 'var(--text-muted)' }">—</span>
-                </td>
-                <td class="px-4 py-2.5 hidden lg:table-cell max-w-[200px] truncate text-[10px]" :style="{ color: 'var(--text-muted)' }">
-                  {{ click.user_agent?.slice(0, 60) }}{{ click.user_agent?.length > 60 ? '...' : '' }}
-                </td>
-                <td class="px-4 py-2.5 whitespace-nowrap" :style="{ color: 'var(--text-muted)' }">{{ formatDate(click.created_at) }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div v-if="filteredClicks.length === 0" class="px-4 py-8 text-center text-xs" :style="{ color: 'var(--text-muted)' }">
-            暂无点击记录
+        <div class="rounded-[var(--radius-lg)] border overflow-hidden"
+          :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', boxShadow: 'var(--shadow-card)' }">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr :style="{ backgroundColor: 'var(--admin-chrome)' }">
+                  <th class="px-4 py-2.5 w-12 text-[10px] font-bold uppercase tracking-[0.08em]" :style="{ color: 'var(--text-muted)' }">ID</th>
+                  <th class="px-4 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em]" :style="{ color: 'var(--text-muted)' }">链接</th>
+                  <th class="px-4 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em]" :style="{ color: 'var(--text-muted)' }">IP 地址</th>
+                  <th class="px-4 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em]" :style="{ color: 'var(--text-muted)' }">地区</th>
+                  <th class="px-4 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] hidden lg:table-cell" :style="{ color: 'var(--text-muted)' }">设备</th>
+                  <th class="px-4 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] whitespace-nowrap" :style="{ color: 'var(--text-muted)' }">时间</th>
+                  <th class="px-2 py-2.5 w-10"><span class="sr-only">操作</span></th>
+                </tr>
+              </thead>
+              <tbody :style="{ opacity: clicksLoading ? 0.6 : 1, transition: 'opacity 0.2s' }">
+                <tr v-for="click in clicks" :key="click.id" class="click-row border-t" :style="{ borderColor: 'var(--border-card)' }">
+                  <td class="px-4 py-2.5">
+                    <span class="font-mono text-[10px] tabular-nums" :style="{ color: 'var(--text-muted)' }">{{ click.id }}</span>
+                  </td>
+                  <td class="px-4 py-2.5 max-w-[380px]">
+                    <HoverTip :max-width="340">
+                      <template #content>
+                        <span class="tip-url">{{ click.link_url || '链接已删除' }}</span>
+                        <span class="tip-meta">ID: {{ click.link_id }} · 点击查看点击记录</span>
+                      </template>
+                      <button
+                        type="button"
+                        @click="openClickDetail({ id: click.link_id, title: click.link_title || click.link_id, url: click.link_url || '' })"
+                        class="flex items-center gap-3 w-full min-w-0 text-left cursor-pointer group"
+                      >
+                      <span class="w-7 h-7 rounded-[9px] border flex items-center justify-center shrink-0 overflow-hidden"
+                        :style="{ backgroundColor: 'var(--admin-chrome)', borderColor: 'var(--border-card)', color: 'var(--text-muted)' }">
+                        <IconRenderer :url="click.link_url" :size="14" icon="Globe" />
+                      </span>
+                      <span class="min-w-0 flex-1">
+                        <span class="block text-xs font-semibold leading-5 truncate group-hover:underline decoration-1 underline-offset-2"
+                          :style="{ color: 'var(--text-primary)' }">{{ click.link_title || click.link_id }}</span>
+                        <span class="block text-[10.5px] leading-4 truncate"
+                          :style="{ color: 'var(--text-muted)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' }">
+                          {{ prettyUrl(click.link_url) || '—' }}
+                        </span>
+                      </span>
+                      </button>
+                    </HoverTip>
+                  </td>
+                  <td class="px-4 py-2.5 whitespace-nowrap">
+                    <span class="font-mono text-[11px]" :style="{ color: 'var(--text-secondary)' }">{{ click.ip_address }}</span>
+                  </td>
+                  <td class="px-4 py-2.5">
+                    <span v-if="click.country" class="inline-flex items-center px-2 py-[3px] rounded-full text-[10px] font-semibold whitespace-nowrap"
+                      :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }">{{ click.country }}</span>
+                    <span v-else class="text-[11px]" :style="{ color: 'var(--text-muted)' }">—</span>
+                  </td>
+                  <td class="px-4 py-2.5 hidden lg:table-cell max-w-[180px]">
+                    <HoverTip v-if="click.user_agent" :max-width="380">
+                      <template #content>
+                        <span class="tip-ua">{{ click.user_agent }}</span>
+                      </template>
+                      <span v-if="parseUserAgent(click.user_agent)" class="block text-[11px] font-medium truncate" :style="{ color: 'var(--text-secondary)' }">
+                        {{ parseUserAgent(click.user_agent) }}
+                      </span>
+                      <span v-else class="block text-[10px] truncate" :style="{ color: 'var(--text-muted)' }">{{ click.user_agent }}</span>
+                    </HoverTip>
+                    <span v-else class="text-[11px]" :style="{ color: 'var(--text-muted)' }">—</span>
+                  </td>
+                  <td class="px-4 py-2.5 whitespace-nowrap">
+                    <span class="text-[11px] tabular-nums" :style="{ color: 'var(--text-muted)' }">{{ formatDate(click.created_at) }}</span>
+                  </td>
+                  <td class="px-2 py-2.5 text-right">
+                    <HoverTip content="查看该链接的点击记录">
+                      <button
+                        type="button"
+                        @click="openClickDetail({ id: click.link_id, title: click.link_title || click.link_id, url: click.link_url || '' })"
+                        class="click-action w-7 h-7 inline-flex items-center justify-center rounded-full cursor-pointer transition-colors duration-150"
+                        aria-label="查看该链接的点击记录"
+                      >
+                        <MousePointerClick :size="13" :stroke-width="1.6" />
+                      </button>
+                    </HoverTip>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Empty -->
+          <div v-if="clicks.length === 0" class="px-4 py-14 flex flex-col items-center gap-3">
+            <div class="w-10 h-10 rounded-full flex items-center justify-center"
+              :style="{ backgroundColor: 'var(--admin-chrome)', color: 'var(--text-muted)' }">
+              <MousePointerClick :size="17" :stroke-width="1.5" />
+            </div>
+            <p class="text-xs" :style="{ color: 'var(--text-muted)' }">
+              {{ clickSearch ? '没有匹配的点击记录' : '暂无点击记录' }}
+            </p>
+          </div>
+
+          <!-- Footer / Pagination -->
+          <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-t"
+            :style="{ borderColor: 'var(--border-card)' }">
+            <span class="text-[11px] tabular-nums" :style="{ color: 'var(--text-muted)' }">
+              共 <b class="font-semibold" :style="{ color: 'var(--text-primary)' }">{{ clicksTotal }}</b> 条记录
+              <span v-if="clicksPageCount > 1"> · 第 {{ clicksPage }} / {{ clicksPageCount }} 页</span>
+            </span>
+            <div v-if="clicksPageCount > 1" class="flex items-center gap-0.5 p-0.5 rounded-full"
+              :style="{ backgroundColor: 'var(--admin-chrome)' }">
+              <button
+                type="button"
+                @click="goClickPage(clicksPage - 1)"
+                :disabled="clicksPage <= 1 || clicksLoading"
+                class="pager-btn w-7 h-7 inline-flex items-center justify-center rounded-full cursor-pointer transition-all duration-150"
+                aria-label="上一页"
+              >
+                <ChevronLeft :size="14" :stroke-width="2" />
+              </button>
+              <span class="px-2 text-[11px] font-mono font-bold tabular-nums select-none" :style="{ color: 'var(--text-primary)' }">
+                {{ clicksPage }} / {{ clicksPageCount }}
+              </span>
+              <button
+                type="button"
+                @click="goClickPage(clicksPage + 1)"
+                :disabled="clicksPage >= clicksPageCount || clicksLoading"
+                class="pager-btn w-7 h-7 inline-flex items-center justify-center rounded-full cursor-pointer transition-all duration-150"
+                aria-label="下一页"
+              >
+                <ChevronRight :size="14" :stroke-width="2" />
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -1516,7 +1808,7 @@ onMounted(() => {
                 <span
                   class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"
                   :style="{
-                    backgroundColor: mailProvider === 'smtp' ? 'var(--bg-card)' : 'var(--bg-badge)',
+                    backgroundColor: mailProvider === 'smtp' ? 'var(--bg-card)' : 'var(--admin-chrome)',
                     color: mailProvider === 'smtp' ? 'var(--accent)' : 'var(--text-muted)',
                   }"
                 >
@@ -1541,7 +1833,7 @@ onMounted(() => {
                 <span
                   class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"
                   :style="{
-                    backgroundColor: mailProvider === 'resend' ? 'var(--bg-card)' : 'var(--bg-badge)',
+                    backgroundColor: mailProvider === 'resend' ? 'var(--bg-card)' : 'var(--admin-chrome)',
                     color: mailProvider === 'resend' ? 'var(--accent)' : 'var(--text-muted)',
                   }"
                 >
@@ -1653,6 +1945,13 @@ onMounted(() => {
       </section>
       </template>
 
+      <!-- ═══════════ CLICK DETAIL MODAL ═══════════ -->
+      <ClickDetailModal
+        v-if="showClickDetail"
+        :link="clickDetailLink"
+        @close="showClickDetail = false"
+      />
+
       <!-- ═══════════ PERMISSIONS MODAL ═══════════ -->
       <Teleport to="body">
         <div
@@ -1704,7 +2003,7 @@ onMounted(() => {
               </div>
 
               <!-- User identity -->
-              <div class="flex items-center gap-3 p-3 rounded-xl" :style="{ backgroundColor: 'var(--bg-badge)' }">
+              <div class="flex items-center gap-3 p-3 rounded-xl" :style="{ backgroundColor: 'var(--admin-chrome)' }">
                 <div class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-black" :style="{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }">
                   {{ selectedPermUserObj.username.charAt(0).toUpperCase() }}
                 </div>
@@ -1768,7 +2067,7 @@ onMounted(() => {
                   :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }"
                 >
                   <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许用户自定义分类与链接</span>
-                  <div class="flex items-center gap-1.5 p-0.5 rounded-lg w-fit" :style="{ backgroundColor: 'var(--bg-badge)' }">
+                  <div class="flex items-center gap-1.5 p-0.5 rounded-lg w-fit" :style="{ backgroundColor: 'var(--admin-chrome)' }">
                     <label
                       v-for="opt in [{v:'global',l:'跟随全局'},{v:'allow',l:'允许'},{v:'deny',l:'禁止'}]"
                       :key="opt.v"
@@ -1795,7 +2094,7 @@ onMounted(() => {
                   :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }"
                 >
                   <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许隐藏默认导航</span>
-                  <div class="flex items-center gap-1.5 p-0.5 rounded-lg w-fit" :style="{ backgroundColor: 'var(--bg-badge)' }">
+                  <div class="flex items-center gap-1.5 p-0.5 rounded-lg w-fit" :style="{ backgroundColor: 'var(--admin-chrome)' }">
                     <label
                       v-for="opt in [{v:'global',l:'跟随全局'},{v:'allow',l:'允许'},{v:'deny',l:'禁止'}]"
                       :key="opt.v"
@@ -1825,7 +2124,7 @@ onMounted(() => {
                   :style="{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }"
                 >
                   <span class="text-xs font-semibold" :style="{ color: 'var(--text-primary)' }">允许使用 AI 补全功能</span>
-                  <div class="flex items-center gap-1.5 p-0.5 rounded-lg w-fit" :style="{ backgroundColor: 'var(--bg-badge)' }">
+                  <div class="flex items-center gap-1.5 p-0.5 rounded-lg w-fit" :style="{ backgroundColor: 'var(--admin-chrome)' }">
                     <label
                       v-for="opt in [{v:'global',l:'跟随全局'},{v:'allow',l:'允许'},{v:'deny',l:'禁止'}]"
                       :key="opt.v"
@@ -1878,5 +2177,61 @@ onMounted(() => {
 <style scoped>
 .settings-rows > * + * {
   border-top: 1px solid var(--border-card);
+}
+
+/* ── 点击记录表 ── */
+.click-row {
+  transition: background-color 0.15s ease;
+}
+.click-row:hover {
+  background-color: var(--admin-hover);
+}
+.click-action {
+  color: var(--text-muted);
+}
+.click-action:hover {
+  color: var(--accent);
+  background-color: var(--accent-soft);
+}
+.search-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.pager-btn {
+  color: var(--text-secondary);
+}
+.pager-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.pager-btn:not(:disabled):hover {
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+/* ── 悬停提示内容 ── */
+.tip-url {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.tip-meta {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.tip-ua {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 </style>

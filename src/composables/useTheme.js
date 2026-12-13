@@ -117,6 +117,7 @@ watchEffect(() => {
   if (typeof document === 'undefined') return
   const theme = currentTheme.value
   document.documentElement.setAttribute('data-theme', theme)
+  document.documentElement.setAttribute('data-mode', isDark.value ? 'dark' : 'light')
   document.documentElement.style.colorScheme = isDark.value ? 'dark' : 'light'
   writeStorage(LEGACY_KEY, theme)
   writeStorage(MODE_KEY, themeMode.value)

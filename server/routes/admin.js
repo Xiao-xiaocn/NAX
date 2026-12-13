@@ -210,11 +210,15 @@ router.get('/analytics', async (req, res) => {
     )
     const weekClicks = weekRow[0]?.total || 0
 
-    // 4. Per-link click counts
+    // 4. Per-link click counts（关联 nav_links 返回可读标题）
     const [linkStats] = await pool.query(
-      `SELECT link_id, COUNT(*) AS count
-       FROM clicks
-       GROUP BY link_id
+      `SELECT c.link_id,
+              MAX(l.title) AS link_title,
+              MAX(l.url) AS link_url,
+              COUNT(*) AS count
+       FROM clicks c
+       LEFT JOIN nav_links l ON l.id = c.link_id
+       GROUP BY c.link_id
        ORDER BY count DESC`,
     )
 
@@ -258,6 +262,21 @@ router.get('/analytics', async (req, res) => {
       [dayStart, dayEnd],
     )
 
+    // 8.1 环比数据：昨日点击数/独立 IP、前 7 天点击数
+    const yesterdayStart = new Date(dayStart)
+    yesterdayStart.setDate(yesterdayStart.getDate() - 1)
+    const [yesterdayRow] = await pool.query(
+      `SELECT COUNT(*) AS total, COUNT(DISTINCT ip_address) AS ips
+       FROM clicks
+       WHERE created_at >= ? AND created_at < ?`,
+      [yesterdayStart, dayStart],
+    )
+    const prevWeekStart = new Date(weekStart.getTime() - 7 * 24 * 60 * 60_000)
+    const [prevWeekRow] = await pool.query(
+      'SELECT COUNT(*) AS total FROM clicks WHERE created_at >= ? AND created_at < ?',
+      [prevWeekStart, weekStart],
+    )
+
     // 9. Top IPs
     const [topIPs] = await pool.query(
       `SELECT ip_address, country, COUNT(*) AS count
@@ -277,6 +296,9 @@ router.get('/analytics', async (req, res) => {
         weekClicks,
         totalUsers: userCount[0]?.total || 0,
         uniqueIPsToday: uniqueIPs[0]?.total || 0,
+        yesterdayClicks: yesterdayRow[0]?.total || 0,
+        yesterdayUniqueIPs: yesterdayRow[0]?.ips || 0,
+        prevWeekClicks: prevWeekRow[0]?.total || 0,
       },
       linkStats,
       hourlyTimeline: fillHourlyGaps(hourly),
@@ -290,29 +312,41 @@ router.get('/analytics', async (req, res) => {
   }
 })
 
-// ── GET /api/admin/clicks?limit=50&offset=0 ───────
+// ── GET /api/admin/clicks?limit=50&offset=0&link_id=&q= ───────
 
 router.get('/clicks', async (req, res) => {
   try {
-    const { limit = 50, offset = 0, link_id } = req.query
+    const { limit = 50, offset = 0, link_id, q } = req.query
     const numLimit = Math.min(Math.max(1, parseInt(limit, 10) || 50), 200)
     const numOffset = Math.max(0, parseInt(offset, 10) || 0)
 
-    let query = 'SELECT id, link_id, ip_address, country, user_agent, created_at FROM clicks'
-    const params = []
+    const fromClause = 'FROM clicks c LEFT JOIN nav_links l ON l.id = c.link_id'
+    const filters = []
+    const filterParams = []
 
     if (link_id) {
-      query += ' WHERE link_id = ?'
-      params.push(link_id)
+      filters.push('c.link_id = ?')
+      filterParams.push(link_id)
     }
+    if (q) {
+      const keyword = `%${String(q).toLowerCase()}%`
+      filters.push('(LOWER(c.link_id) LIKE ? OR LOWER(l.title) LIKE ? OR LOWER(l.url) LIKE ?)')
+      filterParams.push(keyword, keyword, keyword)
+    }
+    const whereClause = filters.length ? ` WHERE ${filters.join(' AND ')}` : ''
 
-    query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?'
-    params.push(numLimit, numOffset)
+    const [clicks] = await pool.query(
+      `SELECT c.id, c.link_id, l.title AS link_title, l.url AS link_url,
+              c.ip_address, c.country, c.user_agent, c.created_at
+       ${fromClause}${whereClause}
+       ORDER BY c.created_at DESC
+       LIMIT ? OFFSET ?`,
+      [...filterParams, numLimit, numOffset],
+    )
 
-    const [clicks] = await pool.query(query, params)
     const [total] = await pool.query(
-      'SELECT COUNT(*) AS total FROM clicks' + (link_id ? ' WHERE link_id = ?' : ''),
-      link_id ? [link_id] : [],
+      `SELECT COUNT(*) AS total ${fromClause}${whereClause}`,
+      filterParams,
     )
 
     res.json({
@@ -867,13 +901,16 @@ function fillHourlyGaps(rows) {
 
 /**
  * Fill gaps in daily timeline (last 7 days).
+ * 与 dailyMap 一致使用服务器本地日期，避免 UTC 换算导致日期错位。
  */
+function localDateKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 function fillDailyGaps(rows) {
   const map = {}
   for (const r of rows) {
-    const d = r.date instanceof Date
-      ? r.date.toISOString().slice(0, 10)
-      : String(r.date).slice(0, 10)
+    const d = r.date instanceof Date ? localDateKey(r.date) : String(r.date).slice(0, 10)
     map[d] = r.count
   }
 
@@ -882,7 +919,7 @@ function fillDailyGaps(rows) {
   for (let i = 6; i >= 0; i--) {
     const d = new Date(now)
     d.setDate(d.getDate() - i)
-    const key = d.toISOString().slice(0, 10)
+    const key = localDateKey(d)
     result.push({
       date: key,
       count: map[key] || 0,

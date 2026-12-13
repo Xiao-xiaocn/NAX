@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { X, Loader2, MousePointerClick, Globe, Calendar } from '@lucide/vue'
 
 const props = defineProps({
@@ -47,13 +47,23 @@ function formatDateShort(d) {
   return new Date(d).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
 }
 
-const maxDailyCount = (() => {
-  let max = 1
-  for (const d of dailyTimeline.value) {
-    if (d.count > max) max = d.count
+// 补齐最近 7 天（接口仅返回有点击的日期）
+const trendDays = computed(() => {
+  const map = new Map(dailyTimeline.value.map(d => [d.date, d.count]))
+  const days = []
+  const today = new Date()
+  for (let i = 6; i >= 0; i--) {
+    const dt = new Date(today)
+    dt.setDate(today.getDate() - i)
+    const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+    days.push({ date: key, count: map.get(key) || 0 })
   }
-  return max
-})()
+  return days
+})
+
+const maxDailyCount = computed(() =>
+  Math.max(1, ...trendDays.value.map(d => d.count)),
+)
 
 watch(() => props.link, fetchDetail, { immediate: true })
 </script>
@@ -101,13 +111,13 @@ watch(() => props.link, fetchDetail, { immediate: true })
 
           <template v-else>
             <!-- Daily timeline -->
-            <div v-if="dailyTimeline.length > 0" class="space-y-2">
+            <div v-if="total > 0" class="space-y-2">
               <div class="flex items-center gap-1.5">
                 <Calendar :size="11" :stroke-width="1.5" :color="'var(--text-muted)'" />
                 <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">7日趋势</span>
               </div>
               <div class="flex items-end gap-1.5 h-16">
-                <div v-for="(day, i) in dailyTimeline" :key="day.date" class="flex-1 flex flex-col items-center gap-1 min-w-0">
+                <div v-for="(day, i) in trendDays" :key="day.date" class="flex-1 flex flex-col items-center gap-1 min-w-0">
                   <span class="text-[9px] font-mono tabular-nums" :style="{ color: day.count > 0 ? 'var(--text-secondary)' : 'var(--text-muted)' }">{{ day.count }}</span>
                   <div class="w-full rounded-t-md transition-all min-h-[2px]"
                     :style="{ height: Math.max(2, Math.round((day.count / maxDailyCount) * 100)) + '%', backgroundColor: day.count > 0 ? 'var(--accent)' : 'var(--border-color)', opacity: day.count > 0 ? 0.7 : 0.3 }"></div>
@@ -121,7 +131,7 @@ watch(() => props.link, fetchDetail, { immediate: true })
               <span class="text-[10px] font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">最近访问记录</span>
               <div class="rounded-lg border overflow-hidden" :style="{ borderColor: 'var(--border-card)' }">
                 <table class="w-full text-left text-[11px]">
-                  <thead :style="{ backgroundColor: 'var(--bg-badge)' }">
+                  <thead :style="{ backgroundColor: 'var(--admin-chrome)' }">
                     <tr>
                       <th class="px-3 py-2 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">IP</th>
                       <th class="px-3 py-2 font-bold uppercase tracking-wider" :style="{ color: 'var(--text-muted)' }">国家</th>
