@@ -104,9 +104,22 @@ npm run db:init
 npm run db:migrate
 ```
 
+`db:init` 与 `db:migrate` 都是幂等的：建表使用 `CREATE TABLE IF NOT EXISTS`，已执行的迁移记录在
+`schema_migrations` 表中，重复执行不会破坏已有数据。
+
 ### 4. 启动开发环境
 
-需要两个终端：
+一条命令同时启动前后端（推荐）：
+
+```bash
+npm run dev:all
+```
+
+- 后端 API：`http://127.0.0.1:3001`，使用 `node --watch` 热重载
+- 前端页面：`http://localhost:5173`，Vite 热更新，`/api` 自动代理到后端
+- 任一进程退出或按下 `Ctrl + C` 时会同时停止另一个，不会残留端口占用
+
+需要单独查看某一端日志时，也可以分两个终端启动：
 
 ```bash
 # 终端 1：后端 API（:3001，热重载）
@@ -118,14 +131,19 @@ npm run dev
 
 访问 `http://localhost:5173`。首次启动且数据库中没有用户时，页面会弹出创建超级管理员面板，无需验证码。
 
+> 修改 `API_PORT` 后需同步修改 `vite.config.js` 中 `/api` 的代理目标（默认 `http://127.0.0.1:3001`）以及 Nginx 反向代理。
+> Vite 监听 `0.0.0.0:5173`，默认只允许 `.jieoo.cn`、`.xgoto.cn` 及其子域名；通过其他域名或局域网 IP 访问时，需在 `vite.config.js` 的 `server.allowedHosts` 中添加对应域名。
+
 ## 环境变量
+
+配置优先级：系统环境变量（1Panel / PM2 / Docker 注入）> `.env` 文件 > 代码内置默认值。
 
 | 变量                        | 默认值           | 说明                                   |
 | ------------------------- | ------------- | ------------------------------------ |
-| `DB_CLIENT`               | `mysql`       | 数据库类型：`mysql` / `postgres` / `sqlite` |
+| `DB_CLIENT`               | `mysql`       | 数据库类型：`mysql` / `postgres` / `sqlite`，也接受 `mariadb`、`pg`、`sqlite3` 等别名 |
 | `DB_HOST`                 | `127.0.0.1`   | 数据库地址（MySQL / PostgreSQL）             |
 | `DB_PORT`                 | `3306`        | 数据库端口，PostgreSQL 未填写时默认 `5432`       |
-| `DB_USER`                 | `root`        | 数据库用户，生产环境建议使用独立低权限用户                |
+| `DB_USER`                 | `root`        | 数据库用户，PostgreSQL 默认 `postgres`；生产环境建议使用独立低权限用户 |
 | `DB_PASSWORD`             | 空             | 数据库密码                                |
 | `DB_NAME`                 | `nax_nav`     | 数据库名（SQLite 忽略）                       |
 | `DB_FILE`                 | `data/nax.db` | SQLite 数据库文件路径                        |
@@ -137,8 +155,8 @@ npm run dev
 | `TRUST_PROXY`             | 未设置           | 反向代理层数；Nginx/1Panel 同机部署填 `true`     |
 | `CORS_ORIGINS`            | 空             | 跨域前端来源，逗号分隔；同域部署无需设置                 |
 | `MAIL_PROVIDER`           | `smtp`        | `smtp` 或 `resend`                    |
-| `SMTP_HOST` / `SMTP_PORT` | 空             | SMTP 服务器与端口（465 SSL / 587 STARTTLS）  |
-| `SMTP_SECURE`             | `true`        | `true` 对应 465，`false` 对应 587         |
+| `SMTP_HOST` / `SMTP_PORT` | 空 / `587`     | SMTP 服务器与端口（465 SSL / 587 STARTTLS）  |
+| `SMTP_SECURE`             | `false`       | `true` 对应 465（SSL），`false` 对应 587（STARTTLS） |
 | `SMTP_USER` / `SMTP_PASS` | 空             | SMTP 账号与授权码                          |
 | `SMTP_FROM`               | 空             | 发件人，例如 `"NAX <noreply@example.com>"` |
 | `RESEND_API_KEY`          | 空             | Resend API Key                       |
@@ -146,6 +164,8 @@ npm run dev
 | `VITE_SITE_NAME`          | `极客全栈导航站`     | 构建时注入的站点名称                           |
 | `VITE_SITE_TAGLINE`       | `开发者高效资源索引`   | 构建时注入的站点标语                           |
 | `VITE_DEFAULT_THEME`      | `apple`       | 首次访问的默认主题                            |
+
+`VITE_*` 变量只在 `npm run build` 时注入 HTML；运行时修改请使用管理后台「站点设置 → 品牌与外观」，数据库设置优先。
 
 `CORS_ORIGINS` 支持逗号分隔多个完整来源，也支持 `*.xgoto.cn` 形式的通配符。前后端同域部署时浏览器视为同源，无需配置。
 
@@ -192,7 +212,8 @@ DB_FILE=data/nax.db
 npm run build
 ```
 
-产物位于 `dist/`，将其中文件部署到 Web 根目录即可。
+产物位于 `dist/`。可以交给 Nginx 等 Web 服务器托管（见第 4 节），也可以将整个 `dist/` 放到项目根目录——
+后端在 `NODE_ENV=production` 且检测到 `dist/` 时会直接托管前端（含哈希资源缓存与 SPA 回退），此时只需暴露一个 Node 端口。
 
 ### 2. 部署后端
 
@@ -200,6 +221,7 @@ npm run build
 
 ```text
 server/
+dist/               # 可选，由后端直接托管前端时上传
 package.json
 package-lock.json
 .env
@@ -331,7 +353,7 @@ nginx -t && nginx -s reload
 用户级开关：
 
 - `can_customize`：是否允许创建个人分类与链接
-- `can_use_ai`：是否允许使用 AI 搜索建议
+- `can_use_ai`：AI 搜索建议权限，三态存储：`0` 禁止、`1` 允许、`2` 跟随全局；用户级设置优先于后台全局开关
 
 ## 可见范围
 
@@ -374,10 +396,12 @@ nginx -t && nginx -s reload
 | -------- | -------------------------------------------------------- |
 | 提供商      | `DeepSeek` 或 `自定义`                                       |
 | Base URL | DeepSeek 默认 `https://api.deepseek.com`，自定义填写 OpenAI 兼容地址 |
-| 模型       | DeepSeek：`deepseek-flash` / `deepseek-v4-pro`            |
+| 模型       | DeepSeek：`deepseek-flash`（V4.1 Flash）/ `deepseek-v4-pro`（V4 Pro） |
 | API Key  | 对应平台的密钥                                                  |
 
 页面提供「测试连接」，会返回延迟、模型与错误原因。后端会校验目标地址，阻止内网、云元数据地址与重定向访问。
+
+旧模型别名（如 `deepseek-chat`、`deepseek-v4-flash`）会自动映射到当前模型，无需手动修改配置。
 
 ## 邮件配置
 
@@ -397,7 +421,7 @@ nginx -t && nginx -s reload
 | `/api/health`          | 健康检查                             |
 | `/api/auth/*`          | 初始化状态、注册、登录、验证码、重置密码、当前用户、偏好、退出  |
 | `/api/nav/*`           | 导航数据、分类与链接 CRUD、个人导航、导入导出、排序     |
-| `/api/clicks/*`        | 点击上报、排行榜、公开设置、最近点击、举报            |
+| `/api/clicks/*`        | 点击上报、统计与排行、公开设置、最近点击（管理员）、举报    |
 | `/api/admin/*`         | 用户、权限、概览分析（含环比与 7 天趋势）、点击明细、站点设置、邮件测试、AI 测试、审核 |
 | `/api/admin/backup/*`  | 全站备份导出与恢复（仅超级管理员）             |
 | `/api/ai/autocomplete` | AI 搜索建议（登录用户，限流 5 次/分钟）          |
@@ -433,6 +457,8 @@ nax/
 │   │   └── password.js       # PBKDF2 密码哈希
 │   └── utils/
 │       └── client-ip.js
+├── scripts/
+│   └── dev-all.mjs           # 一键启动前端与后端（npm run dev:all）
 ├── src/
 │   ├── pages/
 │   │   ├── HomePage.vue
@@ -443,6 +469,9 @@ nax/
 │   │   ├── NavCard.vue
 │   │   ├── LeftSidebar.vue
 │   │   ├── RightSidebar.vue
+│   │   ├── SearchBox.vue
+│   │   ├── ThemeSwitcher.vue
+│   │   ├── GuestPrompt.vue    # 访客登录引导弹窗
 │   │   ├── LoginForm.vue
 │   │   ├── HoverTip.vue      # 主题化悬停提示浮层
 │   │   └── admin/            # 管理后台各标签页
@@ -488,8 +517,9 @@ nax/
 | `npm start`          | 启动后端（生产模式入口，同 `node server/index.js`） |
 | `npm run dev`        | 启动 Vite 开发服务器（:5173） |
 | `npm run dev:api`    | 启动后端并热重载（:3001）      |
+| `npm run dev:all`    | 一条命令同时启动后端与前端，退出时一并停止 |
 | `npm run build`      | 构建前端到 `dist/`        |
-| `npm run preview`    | 预览生产构建               |
+| `npm run preview`    | 预览生产构建（:4173，需先执行 `npm run build`） |
 | `npm run db:init`    | 初始化数据库               |
 | `npm run db:migrate` | 执行增量迁移               |
 
