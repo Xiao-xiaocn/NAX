@@ -51,7 +51,7 @@
 ### 1. 安装依赖
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/Xiao-xiaocn/NAX
 cd nax
 npm install
 ```
